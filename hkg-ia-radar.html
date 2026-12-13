@@ -1,0 +1,3879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>HKG · VHHH Live 3D Airport Operations &amp; Flight Radar</title>
+  <style>
+    :root {
+      --bg-deep: #060d1b;
+      --panel-bg: rgba(8, 15, 29, 0.80);
+      --panel-bg-strong: rgba(7, 13, 25, 0.90);
+      --panel-border: rgba(126, 179, 255, 0.22);
+      --accent-amber: #f5b942;
+      --accent-cyan: #38d9f5;
+      --accent-green: #2ee59d;
+      --accent-red: #ff4d5a;
+      --accent-purple: #a78bfa;
+      --text-main: #eef5ff;
+      --text-muted: #93a7c4;
+      --text-dim: #647a99;
+      --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Inter, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      outline: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Floating 3D Flight Tags Layer */
+    #tags-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 10;
+    }
+
+    #leader-svg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 9;
+    }
+
+    .flight-tag {
+      position: absolute;
+      left: 0;
+      top: 0;
+      transform: translate3d(-9999px, -9999px, 0);
+      pointer-events: auto;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px 3px 6px;
+      border-radius: 5px;
+      background: rgba(7, 14, 27, 0.82);
+      border: 1px solid rgba(148, 194, 255, 0.28);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1.25;
+      white-space: nowrap;
+      color: #f1f6ff;
+      transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.18s ease;
+      will-change: transform, opacity;
+    }
+
+    .flight-tag:hover {
+      background: rgba(15, 29, 54, 0.94);
+      border-color: rgba(56, 217, 245, 0.72);
+      z-index: 25;
+    }
+
+    .flight-tag.selected {
+      background: rgba(16, 34, 62, 0.95);
+      border-color: var(--accent-amber);
+      box-shadow: 0 0 0 1px rgba(245, 185, 66, 0.4), 0 6px 20px rgba(0, 0, 0, 0.6);
+      z-index: 30;
+    }
+
+    .flight-tag.compact {
+      padding: 2px 6px;
+      font-size: 9.5px;
+      background: rgba(7, 14, 27, 0.68);
+      border-color: rgba(148, 194, 255, 0.18);
+    }
+
+    .flight-tag .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .flight-tag .cs {
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #ffffff;
+    }
+
+    .flight-tag .sep {
+      color: rgba(148, 179, 218, 0.48);
+    }
+
+    .flight-tag .ac {
+      color: #b7d2f5;
+      font-weight: 600;
+    }
+
+    .flight-tag .st {
+      color: #ffd98a;
+    }
+
+    .flight-tag.arrival .st {
+      color: #7ee9ff;
+    }
+
+    .flight-tag.live .st {
+      color: #6ef7c0;
+    }
+
+    .flight-tag.holding .st {
+      color: #ff8e72;
+    }
+
+    /* Top-Left Broadcast Badge */
+    #top-left-hud {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      left: max(14px, env(safe-area-inset-left));
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .broadcast-badge {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 13px 8px 9px;
+      border-radius: 10px;
+      background: var(--panel-bg-strong);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .iata-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #f5b942, #e08d1e);
+      color: #08101f;
+      font-weight: 900;
+      font-size: 16px;
+      letter-spacing: 0.08em;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+
+    .airport-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .airport-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--text-main);
+      text-transform: uppercase;
+    }
+
+    .airport-sub {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .divider-v {
+      width: 1px;
+      height: 26px;
+      background: rgba(148, 194, 255, 0.22);
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(255, 77, 90, 0.16);
+      border: 1px solid rgba(255, 77, 90, 0.45);
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: #ff8c95;
+    }
+
+    .live-pill.opensky-ok {
+      background: rgba(46, 229, 157, 0.15);
+      border-color: rgba(46, 229, 157, 0.45);
+      color: #6ef7c0;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+      animation: pulseGlow 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    .hkt-clock-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      font-family: var(--font-mono);
+    }
+
+    .hkt-time {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #ffffff;
+    }
+
+    .hkt-zone {
+      font-size: 9.5px;
+      color: var(--accent-cyan);
+      letter-spacing: 0.08em;
+    }
+
+    .feed-subbar {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      align-self: flex-start;
+      padding: 4px 10px;
+      border-radius: 7px;
+      background: rgba(7, 13, 25, 0.72);
+      border: 1px solid rgba(126, 179, 255, 0.16);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .feed-subbar strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .mini-btn {
+      appearance: none;
+      border: 1px solid rgba(148, 194, 255, 0.25);
+      background: rgba(25, 45, 78, 0.55);
+      color: #cfe4ff;
+      border-radius: 5px;
+      padding: 2px 7px;
+      font-size: 10px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .mini-btn:hover {
+      background: rgba(56, 217, 245, 0.22);
+      border-color: rgba(56, 217, 245, 0.6);
+      color: #ffffff;
+    }
+
+    /* Top-Right Camera & Keyboard Control Bar */
+    #top-right-hud {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .cam-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px;
+      border-radius: 10px;
+      background: var(--panel-bg-strong);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .cam-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-family: var(--font-ui);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .cam-btn .kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: #d6e6ff;
+    }
+
+    .cam-btn:hover {
+      background: rgba(126, 179, 255, 0.14);
+      color: #ffffff;
+    }
+
+    .cam-btn.active {
+      background: linear-gradient(135deg, rgba(56, 217, 245, 0.24), rgba(37, 132, 235, 0.30));
+      border-color: rgba(56, 217, 245, 0.62);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(56, 217, 245, 0.18);
+    }
+
+    .cam-btn.active .kbd {
+      background: var(--accent-cyan);
+      border-color: var(--accent-cyan);
+      color: #051121;
+      font-weight: 800;
+    }
+
+    .keys-popover {
+      display: none;
+      width: 288px;
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: rgba(7, 13, 25, 0.94);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .keys-popover.open {
+      display: block;
+    }
+
+    .keys-popover h4 {
+      margin: 0 0 8px 0;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent-amber);
+    }
+
+    .key-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 3.5px 0;
+      border-bottom: 1px solid rgba(148, 194, 255, 0.08);
+      gap: 10px;
+    }
+
+    .key-row:last-child {
+      border-bottom: none;
+    }
+
+    .key-row code {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(148, 194, 255, 0.12);
+      color: #eef5ff;
+      white-space: nowrap;
+    }
+
+    /* Bottom Broadcast Lower-Third Bar */
+    #bottom-hud-wrap {
+      position: fixed;
+      left: max(14px, env(safe-area-inset-left));
+      right: max(14px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      pointer-events: none;
+    }
+
+    .hud-collapse-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 5px;
+      pointer-events: none;
+    }
+
+    .hud-toggle-pill {
+      pointer-events: auto;
+      appearance: none;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg-strong);
+      color: #d6e6ff;
+      padding: 4px 11px;
+      border-radius: 7px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+      transition: all 0.15s ease;
+    }
+
+    .hud-toggle-pill:hover {
+      border-color: var(--accent-cyan);
+      color: #ffffff;
+    }
+
+    #lower-third {
+      pointer-events: auto;
+      border-radius: 12px;
+      background: var(--panel-bg-strong);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      overflow: hidden;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, max-height 0.25s ease;
+      max-height: 280px;
+      opacity: 1;
+    }
+
+    #lower-third.collapsed {
+      max-height: 0;
+      opacity: 0;
+      border-width: 0;
+      pointer-events: none;
+      transform: translateY(16px);
+    }
+
+    .lt-top-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 7px 14px;
+      background: linear-gradient(90deg, rgba(245, 185, 66, 0.16), rgba(56, 217, 245, 0.07) 45%, rgba(8, 15, 29, 0.4));
+      border-bottom: 1px solid rgba(148, 194, 255, 0.15);
+    }
+
+    .lt-metar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #dbeaff;
+      flex-wrap: wrap;
+    }
+
+    .lt-metar .tag-vis {
+      color: var(--accent-green);
+      font-weight: 700;
+    }
+
+    .lt-metar .tag-rwy {
+      color: var(--accent-amber);
+      font-weight: 700;
+    }
+
+    .lt-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lt-switcher-label {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .tab-group {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: rgba(4, 9, 18, 0.72);
+      border: 1px solid rgba(148, 194, 255, 0.18);
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 4px 11px;
+      border-radius: 5px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn.active {
+      background: var(--accent-amber);
+      color: #08101f;
+    }
+
+    .tab-btn.active.arrivals-tab {
+      background: var(--accent-cyan);
+      color: #061221;
+    }
+
+    .lt-chips-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      overflow-x: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 194, 255, 0.3) transparent;
+      border-bottom: 1px solid rgba(148, 194, 255, 0.12);
+    }
+
+    .lt-chips-row::-webkit-scrollbar {
+      height: 5px;
+    }
+
+    .lt-chips-row::-webkit-scrollbar-thumb {
+      background: rgba(148, 194, 255, 0.28);
+      border-radius: 99px;
+    }
+
+    .flight-chip {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      background: rgba(17, 30, 54, 0.72);
+      border: 1px solid rgba(148, 194, 255, 0.18);
+      color: var(--text-main);
+      cursor: pointer;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      transition: all 0.14s ease;
+    }
+
+    .flight-chip:hover {
+      background: rgba(29, 50, 88, 0.88);
+      border-color: rgba(56, 217, 245, 0.55);
+    }
+
+    .flight-chip.selected {
+      background: rgba(245, 185, 66, 0.18);
+      border-color: var(--accent-amber);
+      box-shadow: inset 0 0 0 1px rgba(245, 185, 66, 0.35);
+    }
+
+    .chip-swatch {
+      width: 4px;
+      height: 18px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .chip-cs {
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .chip-ac {
+      color: var(--text-muted);
+      font-size: 10px;
+    }
+
+    .chip-badge {
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 9.5px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffd98a;
+    }
+
+    .chip-badge.arr {
+      color: #7ee9ff;
+    }
+
+    .chip-badge.adsb {
+      background: rgba(46, 229, 157, 0.18);
+      color: #6ef7c0;
+    }
+
+    .lt-telemetry {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(120px, 1fr)) auto;
+      gap: 12px;
+      align-items: center;
+      padding: 9px 14px 10px;
+    }
+
+    .tele-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .tele-label {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+
+    .tele-val {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tele-sub {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chase-cta {
+      appearance: none;
+      border: 1px solid rgba(56, 217, 245, 0.55);
+      background: linear-gradient(135deg, rgba(56, 217, 245, 0.22), rgba(29, 98, 209, 0.32));
+      color: #ffffff;
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .chase-cta:hover {
+      background: linear-gradient(135deg, rgba(56, 217, 245, 0.36), rgba(37, 121, 245, 0.48));
+      transform: translateY(-1px);
+    }
+
+    /* Toast Notification for Camera Mode / Reset */
+    #mode-toast {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      z-index: 45;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(8, 16, 32, 0.88);
+      border: 1px solid rgba(56, 217, 245, 0.5);
+      color: #e8f7ff;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    #mode-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Error fallback banner */
+    #fatal-error {
+      display: none;
+      position: fixed;
+      inset: 20px;
+      z-index: 100;
+      padding: 20px;
+      border-radius: 12px;
+      background: rgba(30, 10, 14, 0.95);
+      border: 1px solid #ff4d5a;
+      color: #ffdce0;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      overflow: auto;
+    }
+
+    @media (max-width: 980px) {
+      .lt-telemetry {
+        grid-template-columns: repeat(3, minmax(100px, 1fr));
+      }
+      .cam-btn .cam-label {
+        display: none;
+      }
+      .airport-sub {
+        display: none;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .broadcast-badge {
+        gap: 7px;
+        padding: 6px 9px;
+      }
+      .iata-pill {
+        font-size: 13px;
+        padding: 4px 7px;
+      }
+      .hkt-time {
+        font-size: 13px;
+      }
+      .lt-telemetry {
+        grid-template-columns: repeat(2, minmax(100px, 1fr));
+      }
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="viewport" tabindex="0" aria-label="Hong Kong International Airport 3D Live Radar"></div>
+  <svg id="leader-svg" aria-hidden="true"></svg>
+  <div id="tags-layer"></div>
+
+  <!-- Top-Left Broadcast Badge -->
+  <div id="top-left-hud">
+    <div class="broadcast-badge">
+      <span class="iata-pill">HKG</span>
+      <div class="airport-meta">
+        <span class="airport-title">Hong Kong Int'l · VHHH</span>
+        <span class="airport-sub">CHEK LAP KOK · 3RS OPS · 22.31°N 113.92°E</span>
+      </div>
+      <div class="divider-v"></div>
+      <div id="live-pill" class="live-pill">
+        <span class="pulse-dot"></span>
+        <span id="live-pill-text">LIVE TRAFFIC</span>
+      </div>
+      <div class="divider-v"></div>
+      <div class="hkt-clock-box">
+        <span id="hkt-clock-top" class="hkt-time">--:--:--</span>
+        <span class="hkt-zone">HKT · UTC+8</span>
+      </div>
+    </div>
+    <div class="feed-subbar">
+      <span id="feed-status-text">OpenSky ADS-B: Connecting...</span>
+      <span>·</span>
+      <span id="active-count-text"><strong>0</strong> Active</span>
+      <button id="refresh-opensky-btn" class="mini-btn" type="button" title="Poll OpenSky Network now">Sync Now</button>
+    </div>
+  </div>
+
+  <!-- Top-Right Camera & Keyboard Toolbar -->
+  <div id="top-right-hud">
+    <div class="cam-toolbar" role="toolbar" aria-label="Camera modes">
+      <button class="cam-btn active" data-cam="1" type="button" title="Free-Roam WASD (Key 1)">
+        <span class="kbd">1</span><span class="cam-label">Free-Roam</span>
+      </button>
+      <button class="cam-btn" data-cam="2" type="button" title="ATC Tower Overview (Key 2)">
+        <span class="kbd">2</span><span class="cam-label">Tower</span>
+      </button>
+      <button class="cam-btn" data-cam="3" type="button" title="Taxiway Ground View (Key 3)">
+        <span class="kbd">3</span><span class="cam-label">Taxiway</span>
+      </button>
+      <button class="cam-btn" data-cam="4" type="button" title="Aircraft Chase Cam (Key 4)">
+        <span class="kbd">4</span><span class="cam-label">Chase</span>
+      </button>
+      <button class="cam-btn" id="reset-cam-btn" type="button" title="Reset Camera (Key R)">
+        <span class="kbd">R</span>
+      </button>
+      <button class="cam-btn" id="keys-help-btn" type="button" title="Keyboard & iPad Controls">
+        <span class="kbd">?</span>
+      </button>
+    </div>
+
+    <div id="keys-popover" class="keys-popover">
+      <h4>iPad Keyboard &amp; Camera Controls</h4>
+      <div class="key-row"><span>Horizontal Glide / Chase Offset</span><code>W A S D / Arrows</code></div>
+      <div class="key-row"><span>Ascend / Chase Higher</span><code>E / Space</code></div>
+      <div class="key-row"><span>Descend / Chase Lower</span><code>Q / Shift</code></div>
+      <div class="key-row"><span>Camera Presets</span><code>1 · 2 · 3 · 4</code></div>
+      <div class="key-row"><span>Cycle Camera Modes</span><code>Tab / V</code></div>
+      <div class="key-row"><span>Reset Current View</span><code>R</code></div>
+      <div class="key-row"><span>Toggle Broadcast Bar</span><code>H</code></div>
+      <div class="key-row"><span>Orbit / Zoom / Pan</span><code>Drag · Pinch · Scroll</code></div>
+    </div>
+  </div>
+
+  <div id="mode-toast">CAMERA 1 · FREE-ROAM (WASD)</div>
+
+  <!-- Bottom Broadcast Lower-Third Bar -->
+  <div id="bottom-hud-wrap">
+    <div class="hud-collapse-row">
+      <button id="toggle-hud-btn" class="hud-toggle-pill" type="button" title="Toggle Broadcast Lower-Third (H)">
+        <span id="toggle-hud-icon">▼</span>
+        <span id="toggle-hud-label">Hide Broadcast HUD</span>
+      </button>
+    </div>
+
+    <section id="lower-third" aria-label="HKG Live Broadcast Telemetry">
+      <div class="lt-top-strip">
+        <div class="lt-metar">
+          <span class="tag-vis">VIS 10 KM · CAVOK</span>
+          <span>WIND 070° / 12 KT</span>
+          <span class="tag-rwy">ARR 07L/07C · DEP 07R/07C</span>
+          <span id="hkt-clock-bottom" style="color:#ffffff;font-weight:700;">--:--:-- HKT</span>
+        </div>
+
+        <div class="lt-switcher">
+          <span class="lt-switcher-label">Now Showing</span>
+          <div class="tab-group" role="tablist">
+            <button id="tab-departures" class="tab-btn active" role="tab" aria-selected="true" type="button">DEPARTURES</button>
+            <button id="tab-arrivals" class="tab-btn arrivals-tab" role="tab" aria-selected="false" type="button">ARRIVALS</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="flight-chips" class="lt-chips-row" role="listbox" aria-label="Active flights"></div>
+
+      <div class="lt-telemetry">
+        <div class="tele-cell">
+          <span class="tele-label">Flight / Airline</span>
+          <span id="tele-flight" class="tele-val">--</span>
+          <span id="tele-airline" class="tele-sub">--</span>
+        </div>
+        <div class="tele-cell">
+          <span class="tele-label">Aircraft Type</span>
+          <span id="tele-aircraft" class="tele-val">--</span>
+          <span id="tele-reg" class="tele-sub">--</span>
+        </div>
+        <div class="tele-cell">
+          <span class="tele-label">Route / Runway</span>
+          <span id="tele-route" class="tele-val">--</span>
+          <span id="tele-runway" class="tele-sub">--</span>
+        </div>
+        <div class="tele-cell">
+          <span class="tele-label">Scheduled / Estimated</span>
+          <span id="tele-sched" class="tele-val">--</span>
+          <span id="tele-est" class="tele-sub">--</span>
+        </div>
+        <div class="tele-cell">
+          <span class="tele-label">Status</span>
+          <span id="tele-status" class="tele-val" style="color:var(--accent-amber);">--</span>
+          <span id="tele-metrics" class="tele-sub">--</span>
+        </div>
+        <button id="chase-selected-btn" class="chase-cta" type="button">Chase Cam (4)</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="fatal-error"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    window.addEventListener('error', (ev) => {
+      const box = document.getElementById('fatal-error');
+      if (box) {
+        box.style.display = 'block';
+        box.textContent = `Runtime error: ${ev.message} (${ev.filename}:${ev.lineno})`;
+      }
+    });
+
+    /* ============================================================================
+     * 1. CONSTANTS, REAL-TIME HKT CLOCK & GEOGRAPHIC PROJECTION (VHHH / CHEK LAP KOK)
+     * Scale: 1 Three.js unit = 10 meters
+     * +X = Runway 07 heading (073° true ENE)
+     * -Z = North (343° true NNW, toward 07L / Pearl River Estuary)
+     * +Z = South (163° true SSE, toward Cargo Apron / Lantau Island)
+     * ========================================================================== */
+    const REF_LAT = 22.3089;
+    const REF_LON = 113.9185;
+    const RWY07_ANGLE_RAD = (17 * Math.PI) / 180; // 073° true is 17° north of due East
+    const COS17 = Math.cos(RWY07_ANGLE_RAD);
+    const SIN17 = Math.sin(RWY07_ANGLE_RAD);
+    const METERS_PER_UNIT = 10;
+
+    const OPENSKY_URL = 'https://opensky-network.org/api/states/all?lamin=22.08&lomin=113.72&lamax=22.55&lomax=114.42';
+    const OPENSKY_CACHE_KEY = 'vhhh_opensky_cache_v1';
+    const OPENSKY_POLL_MS = 18000;
+
+    const hktTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Hong_Kong',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    });
+
+    const hktHmFormatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Hong_Kong',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+
+    function formatHKTClock(date = new Date()) {
+      return hktTimeFormatter.format(date);
+    }
+
+    function formatHKTOffset(offsetMinutes) {
+      return hktHmFormatter.format(new Date(Date.now() + offsetMinutes * 60000));
+    }
+
+    function latLonAltToWorld(lat, lon, altMeters) {
+      const dNorth = (lat - REF_LAT) * 111132;
+      const dEast = (lon - REF_LON) * 111320 * Math.cos((REF_LAT * Math.PI) / 180);
+      const along = dEast * COS17 + dNorth * SIN17;
+      const crossNorth = -dEast * SIN17 + dNorth * COS17;
+      let x = along / METERS_PER_UNIT;
+      let z = -crossNorth / METERS_PER_UNIT;
+
+      // Softly compress far-field enroute traffic so regional flights stay inside radar dome
+      const maxR = 460;
+      const r = Math.hypot(x, z);
+      if (r > maxR) {
+        const compressed = maxR + Math.log1p((r - maxR) / 180) * 120;
+        const scale = compressed / r;
+        x *= scale;
+        z *= scale;
+      }
+
+      const rawAltM = Math.max(0, altMeters || 0);
+      // 1:1 low altitude near airfield, gently compressed high cruise altitudes
+      const y = rawAltM <= 650
+        ? rawAltM / METERS_PER_UNIT
+        : 65 + Math.pow(rawAltM - 650, 0.72) * 0.24;
+
+      return new THREE.Vector3(x, y, z);
+    }
+
+    function trueTrackToWorldYaw(trackDeg) {
+      // Runway 07 (073° true) points along +X (world yaw = 0 when aircraft nose faces +X)
+      // In Three.js Y-up right-handed coords, rotating +X by yaw around +Y goes toward -Z (North)
+      // Bearing clockwise from North: 073° -> yaw 0, 163° (+Z) -> yaw -PI/2, 343° (-Z) -> yaw +PI/2
+      const relDeg = 73 - (trackDeg || 73);
+      return (relDeg * Math.PI) / 180;
+    }
+
+    /* ============================================================================
+     * 2. THREE.JS SCENE, RENDERER, CAMERA & TWILIGHT ATMOSPHERE
+     * ========================================================================== */
+    const viewportEl = document.getElementById('viewport');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0b1629, 0.00095);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.4, 3200);
+    camera.position.set(145, 76, 132);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      alpha: false
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    viewportEl.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.075;
+    controls.maxPolarAngle = Math.PI * 0.492;
+    controls.minDistance = 5;
+    controls.maxDistance = 680;
+    controls.target.set(16, 4, 8);
+    controls.update();
+
+    // Twilight Lighting Setup
+    const hemiLight = new THREE.HemisphereLight(0x6c92d4, 0x162033, 1.05);
+    scene.add(hemiLight);
+
+    const duskSun = new THREE.DirectionalLight(0xffb478, 1.15);
+    duskSun.position.set(-280, 95, 110);
+    scene.add(duskSun);
+
+    const coolMoonFill = new THREE.DirectionalLight(0x78a9ff, 0.55);
+    coolMoonFill.position.set(220, 140, -180);
+    scene.add(coolMoonFill);
+
+    // Subtle real PointLights over key aprons so aircraft fuselages catch warm/cool specular sheen
+    const apronPointLights = [
+      [52, 22, 4, 0xffe4b8, 2.2, 135],
+      [-42, 20, 4, 0xd8ecff, 1.8, 110],
+      [20, 22, 110, 0xffe1a8, 1.9, 130],
+      [76, 20, 24, 0x99d9ff, 1.4, 70]
+    ];
+    for (const [lx, ly, lz, color, intensity, dist] of apronPointLights) {
+      const pl = new THREE.PointLight(color, intensity, dist, 1.4);
+      pl.position.set(lx, ly, lz);
+      scene.add(pl);
+    }
+
+    // Twilight Sky Dome Shader
+    const skyGeo = new THREE.SphereGeometry(1850, 40, 24);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uZenith: { value: new THREE.Color(0x040b18) },
+        uMid: { value: new THREE.Color(0x0f2447) },
+        uHorizonCool: { value: new THREE.Color(0x1b3358) },
+        uHorizonWarm: { value: new THREE.Color(0x6e4246) },
+        uSunDir: { value: new THREE.Vector3(-0.88, 0.14, 0.36).normalize() }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uMid;
+        uniform vec3 uHorizonCool;
+        uniform vec3 uHorizonWarm;
+        uniform vec3 uSunDir;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y, 0.0, 1.0);
+          float sunDot = max(dot(dir, uSunDir), 0.0);
+          vec3 horizon = mix(uHorizonCool, uHorizonWarm, pow(sunDot, 2.2) * 0.85);
+          vec3 col = mix(horizon, uMid, smoothstep(0.0, 0.24, h));
+          col = mix(col, uZenith, smoothstep(0.18, 0.78, h));
+          col += vec3(1.0, 0.56, 0.32) * pow(sunDot, 16.0) * (1.0 - smoothstep(0.0, 0.32, h)) * 0.55;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+    // Faint twilight stars overhead
+    {
+      const starCount = 450;
+      const starPos = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(0.28 + Math.random() * 0.72);
+        const r = 1550;
+        starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        starPos[i * 3 + 1] = r * Math.cos(phi);
+        starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      const starMat = new THREE.PointsMaterial({ color: 0xcfe2ff, size: 2.2, transparent: true, opacity: 0.65, fog: false });
+      scene.add(new THREE.Points(starGeo, starMat));
+    }
+
+    /* ============================================================================
+     * 3. PROCEDURAL CANVAS TEXTURES (GLOW SPRITE, RUNWAYS, TAXIWAY MARKINGS, FLOODLIGHT POOLS)
+     * ========================================================================== */
+    const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+
+    function createGlowTexture(innerHex = '#ffffff', outerHex = 'rgba(255,255,255,0)') {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+      g.addColorStop(0, innerHex);
+      g.addColorStop(0.28, innerHex);
+      g.addColorStop(1, outerHex);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const glowTexWhite = createGlowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    const glowTexWarm = createGlowTexture('rgba(255,232,175,0.55)', 'rgba(255,190,100,0)');
+
+    function createRunwayTexture(leftNum, rightNum) {
+      const w = 2048;
+      const h = 256;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+
+      // Base dark grooved asphalt
+      ctx.fillStyle = '#1b2029';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle asphalt longitudinal grain
+      for (let i = 0; i < 600; i++) {
+        const rx = Math.random() * w;
+        const ry = Math.random() * h;
+        const rw = 20 + Math.random() * 90;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.06)';
+        ctx.fillRect(rx, ry, rw, 2);
+      }
+
+      // Rubber tire skid marks at both touchdown zones
+      const drawSkidZone = (startX, dir) => {
+        const grad = ctx.createLinearGradient(startX, 0, startX + dir * 320, 0);
+        grad.addColorStop(0, 'rgba(6,7,10,0)');
+        grad.addColorStop(0.3, 'rgba(6,7,10,0.68)');
+        grad.addColorStop(1, 'rgba(6,7,10,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(Math.min(startX, startX + dir * 320), h * 0.28, 320, h * 0.44);
+      };
+      drawSkidZone(180, 1);
+      drawSkidZone(w - 180, -1);
+
+      // Edge white stripes
+      ctx.fillStyle = 'rgba(235, 240, 248, 0.85)';
+      ctx.fillRect(8, 12, w - 16, 6);
+      ctx.fillRect(8, h - 18, w - 16, 6);
+
+      // Threshold piano keys (both ends)
+      const drawPianoKeys = (xStart) => {
+        ctx.fillStyle = 'rgba(242, 246, 252, 0.92)';
+        const bars = 12;
+        const barH = 10;
+        const gap = 8;
+        const totalH = bars * barH + (bars - 1) * gap;
+        const y0 = (h - totalH) / 2;
+        for (let i = 0; i < bars; i++) {
+          if (i === 5 || i === 6) continue; // center gap
+          ctx.fillRect(xStart, y0 + i * (barH + gap), 64, barH);
+        }
+      };
+      drawPianoKeys(22);
+      drawPianoKeys(w - 86);
+
+      // Runway designator numbers rotated along runway direction
+      const drawRunwayNumber = (cx, text, rotRad) => {
+        ctx.save();
+        ctx.translate(cx, h / 2);
+        ctx.rotate(rotRad);
+        ctx.fillStyle = 'rgba(245, 248, 255, 0.92)';
+        ctx.font = 'bold 58px "SF Mono", Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text.slice(0, 2), 0, -24);
+        ctx.font = 'bold 52px "SF Mono", Menlo, monospace';
+        ctx.fillText(text.slice(2), 0, 30);
+        ctx.restore();
+      };
+      drawRunwayNumber(140, leftNum, Math.PI / 2);
+      drawRunwayNumber(w - 140, rightNum, -Math.PI / 2);
+
+      // Touchdown zone bars & aiming points
+      const drawTDZ = (baseX, dir) => {
+        ctx.fillStyle = 'rgba(238, 243, 250, 0.86)';
+        // Aiming point blocks
+        ctx.fillRect(baseX + dir * 210 - (dir < 0 ? 70 : 0), 46, 70, 24);
+        ctx.fillRect(baseX + dir * 210 - (dir < 0 ? 70 : 0), h - 70, 70, 24);
+        // TDZ pairs
+        for (const offset of [125, 315, 400]) {
+          const bx = baseX + dir * offset - (dir < 0 ? 44 : 0);
+          ctx.fillRect(bx, 52, 44, 10);
+          ctx.fillRect(bx, 68, 44, 10);
+          ctx.fillRect(bx, h - 62, 44, 10);
+          ctx.fillRect(bx, h - 78, 44, 10);
+        }
+      };
+      drawTDZ(110, 1);
+      drawTDZ(w - 110, -1);
+
+      // Dashed white centerline
+      ctx.fillStyle = 'rgba(240, 245, 252, 0.88)';
+      for (let x = 210; x < w - 210; x += 68) {
+        ctx.fillRect(x, h / 2 - 4, 38, 8);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
+      return tex;
+    }
+
+    function createTaxiwaySignTexture(label, style = 'taxiway') {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+
+      if (style === 'hold') {
+        // Red runway hold-short surface painted box with crisp white lettering
+        ctx.fillStyle = '#c81d25';
+        ctx.fillRect(10, 14, 236, 100);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 7;
+        ctx.strokeRect(14, 18, 228, 92);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 50px "SF Mono", Menlo, Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 128, 66);
+      } else {
+        // Crisp yellow painted taxiway designator directly on asphalt (black pad + bright yellow stencil)
+        ctx.fillStyle = 'rgba(11, 14, 19, 0.92)';
+        ctx.fillRect(18, 12, 220, 104);
+        ctx.strokeStyle = '#f6c937';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(22, 16, 212, 96);
+        ctx.fillStyle = '#ffd54a';
+        ctx.font = '900 68px "SF Mono", Menlo, Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 128, 68);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
+      return tex;
+    }
+
+    function createTerminalGlassTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#14233b';
+      ctx.fillRect(0, 0, 512, 128);
+
+      // Warm concourse interior glow behind structural mullions
+      const grad = ctx.createLinearGradient(0, 18, 0, 118);
+      grad.addColorStop(0, '#446894');
+      grad.addColorStop(0.38, '#ffdba0');
+      grad.addColorStop(0.76, '#f6be70');
+      grad.addColorStop(1, '#263954');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 22, 512, 86);
+
+      // Vertical architectural window mullions
+      ctx.fillStyle = '#121d2e';
+      for (let x = 0; x < 512; x += 16) {
+        ctx.fillRect(x, 0, 3, 128);
+      }
+      ctx.fillRect(0, 58, 512, 5);
+      ctx.fillRect(0, 0, 512, 18);
+      ctx.fillRect(0, 108, 512, 20);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const terminalGlassTex = createTerminalGlassTexture();
+
+    /* ============================================================================
+     * 4. CHEK LAP KOK ISLAND, COASTAL WATER & LANTAU ISLAND BACKDROP
+     * ========================================================================== */
+    // Animated Twilight Coastal Water (Pearl River Estuary / South China Sea)
+    const waterUniforms = {
+      uTime: { value: 0 },
+      uDeep: { value: new THREE.Color(0x051122) },
+      uShallow: { value: new THREE.Color(0x0b223d) },
+      uShimmer: { value: new THREE.Color(0x527eb3) }
+    };
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: waterUniforms,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uDeep;
+        uniform vec3 uShallow;
+        uniform vec3 uShimmer;
+        varying vec3 vWorldPos;
+        void main() {
+          vec2 p = vWorldPos.xz * 0.045;
+          float w1 = sin(p.x * 1.9 + uTime * 0.85) * cos(p.y * 1.4 - uTime * 0.65);
+          float w2 = sin(p.x * 3.7 - p.y * 2.6 + uTime * 1.25) * 0.5;
+          float wave = (w1 + w2) * 0.5 + 0.5;
+          float dist = length(vWorldPos.xz) / 1400.0;
+          vec3 col = mix(uShallow, uDeep, clamp(dist, 0.0, 1.0));
+          col += uShimmer * smoothstep(0.76, 0.99, wave) * (1.0 - clamp(dist * 1.1, 0.0, 0.92)) * 0.24;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(3400, 3400), waterMat);
+    waterMesh.rotation.x = -Math.PI / 2;
+    waterMesh.position.y = -1.6;
+    scene.add(waterMesh);
+
+    // Chek Lap Kok + 3RS Reclaimed Island Platform
+    {
+      const islandShape = new THREE.Shape();
+      // Polygon in (x, -z) shape coordinates -> rotated -PI/2 around X gives (x, z)
+      // Remember: shape Y maps to -Z when rotated -PI/2 on X! So shapeY = -worldZ.
+      const pts = [
+        [-226, -150], // SW seawall
+        [152, -150],  // SE cargo seawall
+        [222, -98],   // East approach to 07R/25L
+        [224, 96],    // NE main island corner
+        [200, 128],   // 3RS east step
+        [200, 204],   // 3RS NE corner (north of 07L)
+        [-222, 204],  // 3RS NW corner
+        [-232, 130],  // 3RS west seawall
+        [-226, 98],   // West edge 07C
+        [-226, -150]
+      ];
+      islandShape.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) islandShape.lineTo(pts[i][0], pts[i][1]);
+
+      const islandGeo = new THREE.ExtrudeGeometry(islandShape, {
+        depth: 1.65,
+        bevelEnabled: true,
+        bevelThickness: 0.35,
+        bevelSize: 2.2,
+        bevelSegments: 2
+      });
+      islandGeo.rotateX(-Math.PI / 2);
+
+      const islandMat = new THREE.MeshStandardMaterial({
+        color: 0x16221f,
+        roughness: 0.95,
+        metalness: 0.05
+      });
+      const islandMesh = new THREE.Mesh(islandGeo, islandMat);
+      islandMesh.position.y = -1.72;
+      scene.add(islandMesh);
+
+      // Concrete seawall rim outline
+      const seawallPts = pts.map(([px, py]) => new THREE.Vector3(px, -0.1, -py));
+      const seawallGeo = new THREE.BufferGeometry().setFromPoints(seawallPts);
+      const seawallLine = new THREE.Line(seawallGeo, new THREE.LineBasicMaterial({ color: 0x3a4b5f }));
+      scene.add(seawallLine);
+    }
+
+    // Concrete Apron Slabs (Terminal 1 / Midfield / NSC + Southern Cargo Apron)
+    function addSlab(x, z, w, d, color = 0x262d38, y = 0.02) {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.88, metalness: 0.08 })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      return mesh;
+    }
+
+    // Central Passenger Apron (between 07C taxiway B and 07R taxiway H)
+    addSlab(24, 4, 245, 86, 0x242c37, 0.02);
+    // North Satellite Apron extension
+    addSlab(56, -30, 86, 28, 0x252e3a, 0.025);
+    // South Cargo & HAECO Apron (south of 07R taxiway J)
+    addSlab(-12, 114, 275, 48, 0x232a35, 0.02);
+
+    // Lantau Island Mountain Silhouettes & Tung Chung Waterfront Lights (South of Airport)
+    {
+      const mountainGroup = new THREE.Group();
+      const ridgeMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1524,
+        roughness: 0.98,
+        metalness: 0.02,
+        flatShading: true
+      });
+      const peaks = [
+        [-280, 320, 150, 72],
+        [-115, 355, 190, 96],
+        [45, 340, 175, 88],
+        [210, 315, 165, 76],
+        [360, 350, 195, 92],
+        [-430, 360, 170, 68]
+      ];
+      for (const [px, pz, rad, h] of peaks) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 7), ridgeMat);
+        cone.position.set(px, h * 0.45 - 2, pz);
+        cone.scale.set(1.4, 1, 0.95);
+        mountainGroup.add(cone);
+      }
+
+      // Tung Chung coastal skyline blocks with warm lit facades
+      const towerGeo = new THREE.BoxGeometry(1, 1, 1);
+      const towerMat = new THREE.MeshStandardMaterial({
+        color: 0x18253a,
+        emissive: 0xffc67c,
+        emissiveIntensity: 0.25,
+        roughness: 0.7
+      });
+      const tcTowers = new THREE.InstancedMesh(towerGeo, towerMat, 36);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < 36; i++) {
+        const tx = -45 + i * 7.8 + (Math.sin(i * 3.1) * 4);
+        const tz = 212 + (i % 4) * 9 + Math.cos(i * 2.2) * 3;
+        const th = 7 + (i * 13) % 16;
+        dummy.position.set(tx, th / 2 - 1.4, tz);
+        dummy.scale.set(3.2 + (i % 3) * 0.8, th, 3.0);
+        dummy.updateMatrix();
+        tcTowers.setMatrixAt(i, dummy.matrix);
+      }
+      mountainGroup.add(tcTowers);
+
+      // Airport Express / North Lantau Bridge crossing east of T1
+      const bridgeDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(190, 0.8, 5.2),
+        new THREE.MeshStandardMaterial({ color: 0x2d3848, roughness: 0.8 })
+      );
+      bridgeDeck.position.set(218, 2.2, 74);
+      bridgeDeck.rotation.y = -0.58;
+      mountainGroup.add(bridgeDeck);
+
+      scene.add(mountainGroup);
+    }
+
+    /* ============================================================================
+     * 5. RUNWAYS (07L/25R, 07C/25C, 07R/25L), TAXIWAYS, LIGHTING & GROUND MARKINGS
+     * ========================================================================== */
+    const RUNWAYS = [
+      { id: '07L/25R', left: '07L', right: '25R', z: -170, xStart: -200, xEnd: 180, width: 6.4, role: 'ARR' },
+      { id: '07C/25C', left: '07C', right: '25C', z: -62,  xStart: -190, xEnd: 190, width: 6.4, role: 'MIX' },
+      { id: '07R/25L', left: '07R', right: '25L', z: 72,   xStart: -178, xEnd: 202, width: 6.4, role: 'DEP' }
+    ];
+
+    // Collect instanced light positions by color so rendering 2,000+ airfield lights costs < 6 draw calls!
+    const lightBuckets = {
+      white: [],
+      amber: [],
+      green: [],
+      red: [],
+      blue: []
+    };
+    const rabbitStrobes = []; // Sequenced flashing approach lead-in strobes
+
+    // Build Runways + Approach Lighting Bars
+    for (const rwy of RUNWAYS) {
+      const len = rwy.xEnd - rwy.xStart;
+      const cx = (rwy.xStart + rwy.xEnd) / 2;
+      const tex = createRunwayTexture(rwy.left, rwy.right);
+      const rwyMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(len, rwy.width),
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.84,
+          metalness: 0.06,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2
+        })
+      );
+      rwyMesh.rotation.x = -Math.PI / 2;
+      rwyMesh.position.set(cx, 0.06, rwy.z);
+      scene.add(rwyMesh);
+
+      // Runway shoulder asphalt
+      const shoulder = new THREE.Mesh(
+        new THREE.PlaneGeometry(len + 6, rwy.width + 2.4),
+        new THREE.MeshStandardMaterial({ color: 0x191e26, roughness: 0.94 })
+      );
+      shoulder.rotation.x = -Math.PI / 2;
+      shoulder.position.set(cx, 0.04, rwy.z);
+      scene.add(shoulder);
+
+      // Runway Edge Lights (white -> amber on final 60u of each end) & Centerline Lights
+      for (let x = rwy.xStart; x <= rwy.xEnd; x += 9.5) {
+        const nearEnd = (x - rwy.xStart < 56) || (rwy.xEnd - x < 56);
+        const edgeBucket = nearEnd ? lightBuckets.amber : lightBuckets.white;
+        edgeBucket.push([x, 0.28, rwy.z - rwy.width / 2 - 0.35]);
+        edgeBucket.push([x, 0.28, rwy.z + rwy.width / 2 + 0.35]);
+        if (Math.abs(x - cx) < len * 0.48) {
+          lightBuckets.white.push([x, 0.14, rwy.z]);
+        }
+      }
+
+      // Threshold Green & End Red Light Bars (both ends)
+      for (let dz = -rwy.width / 2; dz <= rwy.width / 2; dz += 1.05) {
+        lightBuckets.green.push([rwy.xStart + 0.4, 0.28, rwy.z + dz]);
+        lightBuckets.red.push([rwy.xEnd - 0.4, 0.28, rwy.z + dz]);
+      }
+
+      // ALSF-2 Approach Lighting Bars extending off both ends (07 end = West, 25 end = East)
+      const buildApproachBars = (endX, dir, withRabbit) => {
+        for (let step = 1; step <= 11; step++) {
+          const ax = endX + dir * (step * 5.2);
+          const halfBar = step === 6 ? 4.2 : 1.7;
+          for (let dz = -halfBar; dz <= halfBar; dz += 0.85) {
+            lightBuckets.white.push([ax, 0.32, rwy.z + dz]);
+          }
+          // Red side-row barrettes close to threshold
+          if (step <= 4) {
+            lightBuckets.red.push([ax, 0.32, rwy.z - 3.0]);
+            lightBuckets.red.push([ax, 0.32, rwy.z + 3.0]);
+          }
+          if (withRabbit) {
+            const strobe = new THREE.Sprite(
+              new THREE.SpriteMaterial({
+                map: glowTexWhite,
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.0,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+              })
+            );
+            strobe.position.set(ax, 0.65, rwy.z);
+            strobe.scale.set(4.5, 4.5, 1);
+            scene.add(strobe);
+            rabbitStrobes.push({ sprite: strobe, step, total: 11 });
+          }
+        }
+      };
+      buildApproachBars(rwy.xStart, -1, true);  // 07 approach (West) active rabbit
+      buildApproachBars(rwy.xEnd, 1, false);    // 25 approach (East)
+    }
+
+    // Helper to build asphalt taxiway strips + bright yellow centerline + blue edge lights
+    const taxiwayAsphaltMat = new THREE.MeshStandardMaterial({
+      color: 0x202630,
+      roughness: 0.9,
+      metalness: 0.05
+    });
+    const yellowLineMat = new THREE.MeshBasicMaterial({
+      color: 0xf6c937,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
+    });
+
+    function addTaxiwaySegment(x1, z1, x2, z2, width = 3.2, withBlueLights = true) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.1) return;
+      const cx = (x1 + x2) / 2;
+      const cz = (z1 + z2) / 2;
+      const angle = Math.atan2(dx, dz); // local Z aligns along segment
+
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(width, len + width * 0.45), taxiwayAsphaltMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.z = angle;
+      strip.position.set(cx, 0.045, cz);
+      scene.add(strip);
+
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.24, len), yellowLineMat);
+      line.rotation.x = -Math.PI / 2;
+      line.rotation.z = angle;
+      line.position.set(cx, 0.062, cz);
+      scene.add(line);
+
+      if (withBlueLights) {
+        const nx = -dz / len;
+        const nz = dx / len;
+        const step = 11.5;
+        const count = Math.max(2, Math.floor(len / step));
+        for (let i = 1; i < count; i++) {
+          const t = i / count;
+          const px = x1 + dx * t;
+          const pz = z1 + dz * t;
+          lightBuckets.blue.push([px + nx * (width * 0.54), 0.24, pz + nz * (width * 0.54)]);
+          lightBuckets.blue.push([px - nx * (width * 0.54), 0.24, pz - nz * (width * 0.54)]);
+        }
+      }
+    }
+
+    // Parallel Taxiways
+    addTaxiwaySegment(-202, -188, 184, -188, 3.2); // N (north of 07L)
+    addTaxiwaySegment(-202, -152, 184, -152, 3.4); // P (south of 07L)
+    addTaxiwaySegment(-192, -80,  192, -80,  3.4); // A (north of 07C)
+    addTaxiwaySegment(-192, -44,  192, -44,  3.4); // B (south of 07C)
+    addTaxiwaySegment(-182, 54,   202, 54,   3.4); // H (north of 07R)
+    addTaxiwaySegment(-182, 90,   202, 90,   3.4); // J (south of 07R)
+
+    // Crossfield & Apron Connectors (W, K, E, inner apron loops)
+    addTaxiwaySegment(-132, -188, -132, 90, 3.4);  // W (West Crossfield)
+    addTaxiwaySegment(-86,  -152, -86,  90, 3.4);  // K (Mid-West Crossfield)
+    addTaxiwaySegment(144,  -152, 144,  90, 3.4);  // E (East Crossfield)
+    addTaxiwaySegment(-132, -26,  144, -26, 2.8, false); // North Apron Taxilane
+    addTaxiwaySegment(-132, 34,   144, 34,  2.8, false); // South Apron Taxilane
+    addTaxiwaySegment(-124, 102,  112, 102, 2.8, false); // Cargo Apron Taxilane
+
+    // Runway Entry / Rapid-Exit Connectors + Red Hold-Short Stop Bars
+    const runwayConnectors = [
+      // 07L/25R connectors (P -> 07L)
+      { x: -182, z1: -152, z2: -170, holdZ: -162.5, rwy: '07L-25R', label: 'P1' },
+      { x: -96,  z1: -152, z2: -170, holdZ: -162.5, rwy: '07L-25R', label: 'P2' },
+      { x: 24,   z1: -152, z2: -170, holdZ: -162.5, rwy: '07L-25R', label: 'P5' },
+      { x: 162,  z1: -152, z2: -170, holdZ: -162.5, rwy: '07L-25R', label: 'P8' },
+      // 07C/25C north & south connectors (A & B -> 07C)
+      { x: -176, z1: -80,  z2: -62,  holdZ: -70.0,  rwy: '07C-25C', label: 'A1' },
+      { x: -72,  z1: -80,  z2: -62,  holdZ: -70.0,  rwy: '07C-25C', label: 'A4' },
+      { x: 52,   z1: -80,  z2: -62,  holdZ: -70.0,  rwy: '07C-25C', label: 'A7' },
+      { x: 174,  z1: -80,  z2: -62,  holdZ: -70.0,  rwy: '07C-25C', label: 'A9' },
+      { x: -176, z1: -44,  z2: -62,  holdZ: -54.0,  rwy: '07C-25C', label: 'B1' },
+      { x: -62,  z1: -44,  z2: -62,  holdZ: -54.0,  rwy: '07C-25C', label: 'B4' },
+      { x: 22,   z1: -44,  z2: -62,  holdZ: -54.0,  rwy: '07C-25C', label: 'B6' },
+      { x: 118,  z1: -44,  z2: -62,  holdZ: -54.0,  rwy: '07C-25C', label: 'B8' },
+      { x: 174,  z1: -44,  z2: -62,  holdZ: -54.0,  rwy: '07C-25C', label: 'B9' },
+      // 07R/25L north & south connectors (H & J -> 07R)
+      { x: -164, z1: 54,   z2: 72,   holdZ: 64.0,   rwy: '07R-25L', label: 'H1' },
+      { x: -96,  z1: 54,   z2: 72,   holdZ: 64.0,   rwy: '07R-25L', label: 'H2' },
+      { x: 8,    z1: 54,   z2: 72,   holdZ: 64.0,   rwy: '07R-25L', label: 'H5' },
+      { x: 108,  z1: 54,   z2: 72,   holdZ: 64.0,   rwy: '07R-25L', label: 'H8' },
+      { x: 184,  z1: 54,   z2: 72,   holdZ: 64.0,   rwy: '07R-25L', label: 'H9' },
+      { x: -110, z1: 90,   z2: 72,   holdZ: 80.0,   rwy: '07R-25L', label: 'J2' },
+      { x: -12,  z1: 90,   z2: 72,   holdZ: 80.0,   rwy: '07R-25L', label: 'J6' },
+      { x: 88,   z1: 90,   z2: 72,   holdZ: 80.0,   rwy: '07R-25L', label: 'J8' },
+      { x: 184,  z1: 90,   z2: 72,   holdZ: 80.0,   rwy: '07R-25L', label: 'J9' }
+    ];
+
+    const holdBarMat = new THREE.MeshBasicMaterial({
+      color: 0xf5c42f,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4
+    });
+
+    function addGroundDecal(x, z, w, d, label, style = 'taxiway', rotY = 0) {
+      const tex = createTaxiwaySignTexture(label, style);
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          polygonOffset: true,
+          polygonOffsetFactor: -5,
+          polygonOffsetUnits: -5
+        })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.rotation.z = rotY;
+      mesh.position.set(x, 0.085, z);
+      scene.add(mesh);
+    }
+
+    for (const conn of runwayConnectors) {
+      addTaxiwaySegment(conn.x, conn.z1, conn.x, conn.z2, 3.0, true);
+
+      // Painted yellow hold-short double bar
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.45), holdBarMat);
+      bar.rotation.x = -Math.PI / 2;
+      bar.position.set(conn.x, 0.075, conn.holdZ);
+      scene.add(bar);
+
+      // Red glowing hold-short stop bar lights across connector
+      for (let dx = -1.35; dx <= 1.35; dx += 0.54) {
+        lightBuckets.red.push([conn.x + dx, 0.24, conn.holdZ]);
+      }
+
+      // Painted red/white runway hold-short ground marking right behind stop bar
+      const signOffset = conn.z1 < conn.z2 ? -2.2 : 2.2;
+      addGroundDecal(conn.x, conn.holdZ + signOffset, 4.6, 2.2, conn.rwy, 'hold', 0);
+    }
+
+    // Crisp Yellow Painted Taxiway Designator Markings Directly on the Ground
+    const groundTaxiwayMarkings = [
+      ['A1', -176, -80],
+      ['A4', -72,  -80],
+      ['A7', 52,   -80],
+      ['B4', -62,  -44],
+      ['B6', 22,   -44],
+      ['B8', 118,  -44],
+      ['H1', -164, 54],
+      ['H2', -96,  54],
+      ['H5', 8,    54],
+      ['H8', 108,  54],
+      ['J2', -110, 90],
+      ['J6', -12,  90],
+      ['J8', 88,   90],
+      ['K1', -86,  14],
+      ['K3', -86,  -112],
+      ['W1', -132, -112],
+      ['W2', -132, 12],
+      ['P2', -96,  -152],
+      ['P5', 24,   -152],
+      ['E1', 144,  -10]
+    ];
+    for (const [code, mx, mz] of groundTaxiwayMarkings) {
+      addGroundDecal(mx, mz, 5.2, 2.8, code, 'taxiway', 0);
+    }
+
+    // Render all collected airfield lights efficiently using InstancedMesh + soft glow
+    function buildLightInstances(positions, hexColor, bulbRadius = 0.22) {
+      if (!positions.length) return;
+      const geo = new THREE.SphereGeometry(bulbRadius, 6, 6);
+      const mat = new THREE.MeshBasicMaterial({ color: hexColor });
+      const inst = new THREE.InstancedMesh(geo, mat, positions.length);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < positions.length; i++) {
+        dummy.position.set(positions[i][0], positions[i][1], positions[i][2]);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      scene.add(inst);
+    }
+
+    buildLightInstances(lightBuckets.white, 0xf2f7ff, 0.24);
+    buildLightInstances(lightBuckets.amber, 0xffb338, 0.26);
+    buildLightInstances(lightBuckets.green, 0x2dff8b, 0.28);
+    buildLightInstances(lightBuckets.red,   0xff2938, 0.29);
+    buildLightInstances(lightBuckets.blue,  0x369bff, 0.22);
+
+    /* ============================================================================
+     * 6. ARCHITECTURAL LANDMARKS: TERMINAL 1 (Y-CONCOURSE), MIDFIELD, NSC,
+     *    ATC TOWER, CARGO APRON/HANGARS, JET BRIDGES & FLOODLIGHT MASTS
+     * ========================================================================== */
+    const roofMetalMat = new THREE.MeshStandardMaterial({ color: 0xb6c5d8, roughness: 0.42, metalness: 0.48 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x566478, roughness: 0.82, metalness: 0.12 });
+    const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x243041, roughness: 0.65, metalness: 0.45 });
+    const glassFacadeMat = new THREE.MeshStandardMaterial({
+      map: terminalGlassTex,
+      emissive: 0xffc67c,
+      emissiveMap: terminalGlassTex,
+      emissiveIntensity: 0.72,
+      roughness: 0.25,
+      metalness: 0.35
+    });
+
+    function addJetBridge(x, z, angleRad, length = 5.6) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = angleRad;
+
+      // Rotunda pillar
+      const rotunda = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 2.2, 8), concreteMat);
+      rotunda.position.set(0, 1.1, 0);
+      g.add(rotunda);
+
+      // Elevated boarding tunnel
+      const tunnel = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.95, length), roofMetalMat);
+      tunnel.position.set(0, 1.85, length * 0.5);
+      g.add(tunnel);
+
+      // Support bogie strut near cab
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.65, 6), darkSteelMat);
+      strut.position.set(0, 0.82, length * 0.82);
+      g.add(strut);
+
+      // Cab hood
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.05, 0.9), darkSteelMat);
+      cab.position.set(0, 1.88, length);
+      g.add(cab);
+
+      scene.add(g);
+    }
+
+    function addFloodlightMast(x, z, height = 11.5) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, height, 6), darkSteelMat);
+      pole.position.set(x, height / 2, z);
+      scene.add(pole);
+
+      const head = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 0.45, 0.7),
+        new THREE.MeshBasicMaterial({ color: 0xfff0cc })
+      );
+      head.position.set(x, height + 0.1, z);
+      scene.add(head);
+
+      // Soft warm light pool on tarmac (zero GPU light overhead!)
+      const pool = new THREE.Mesh(
+        new THREE.PlaneGeometry(34, 34),
+        new THREE.MeshBasicMaterial({
+          map: glowTexWarm,
+          transparent: true,
+          opacity: 0.32,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(x, 0.09, z);
+      scene.add(pool);
+    }
+
+    // --- TERMINAL 1 (Iconic Foster + Partners Y-Shaped Concourse) ---
+    {
+      const t1 = new THREE.Group();
+
+      // East Main Hall (Check-in & Departures Hall) with vaulted roof bays
+      const mainHall = new THREE.Mesh(new THREE.BoxGeometry(28, 4.6, 46), glassFacadeMat);
+      mainHall.position.set(108, 2.3, 4);
+      t1.add(mainHall);
+
+      for (let i = -3; i <= 3; i++) {
+        const vault = new THREE.Mesh(
+          new THREE.CylinderGeometry(3.2, 3.2, 30, 12, 1, false, 0, Math.PI),
+          roofMetalMat
+        );
+        vault.rotation.z = Math.PI / 2;
+        vault.scale.set(1, 1, 0.42);
+        vault.position.set(108, 4.6, 4 + i * 6.2);
+        t1.add(vault);
+      }
+
+      // Central East-West Spine Concourse
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(64, 3.8, 12.5), glassFacadeMat);
+      spine.position.set(64, 1.9, 4);
+      t1.add(spine);
+
+      const spineRoof = new THREE.Mesh(new THREE.BoxGeometry(66, 0.7, 14.5), roofMetalMat);
+      spineRoof.position.set(64, 4.1, 4);
+      t1.add(spineRoof);
+
+      // Y-Junction Hub Dome
+      const yHub = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.8, 4.1, 16), glassFacadeMat);
+      yHub.position.set(31, 2.05, 4);
+      t1.add(yHub);
+      const yHubRoof = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 9.2, 0.7, 16), roofMetalMat);
+      yHubRoof.position.set(31, 4.35, 4);
+      t1.add(yHubRoof);
+
+      // Northwest Pier Arm (Y-upper branch)
+      const nwArm = new THREE.Group();
+      nwArm.position.set(30, 0, 4);
+      nwArm.rotation.y = -0.62;
+      const nwBody = new THREE.Mesh(new THREE.BoxGeometry(42, 3.5, 8.6), glassFacadeMat);
+      nwBody.position.set(-22, 1.75, 0);
+      nwArm.add(nwBody);
+      const nwRoof = new THREE.Mesh(new THREE.BoxGeometry(43.5, 0.6, 9.8), roofMetalMat);
+      nwRoof.position.set(-22, 3.75, 0);
+      nwArm.add(nwRoof);
+      t1.add(nwArm);
+
+      // Southwest Pier Arm (Y-lower branch)
+      const swArm = new THREE.Group();
+      swArm.position.set(30, 0, 4);
+      swArm.rotation.y = 0.62;
+      const swBody = new THREE.Mesh(new THREE.BoxGeometry(42, 3.5, 8.6), glassFacadeMat);
+      swBody.position.set(-22, 1.75, 0);
+      swArm.add(swBody);
+      const swRoof = new THREE.Mesh(new THREE.BoxGeometry(43.5, 0.6, 9.8), roofMetalMat);
+      swRoof.position.set(-22, 3.75, 0);
+      swArm.add(swRoof);
+      t1.add(swArm);
+
+      scene.add(t1);
+
+      // Jet Bridges along T1 Central Spine (North & South Gates)
+      for (const gx of [46, 56, 66, 76, 86]) {
+        addJetBridge(gx, -2.5, Math.PI, 5.4);  // North gates
+        addJetBridge(gx, 10.5, 0, 5.4);        // South gates
+      }
+      // Jet Bridges along T1 NW & SW Y-arms
+      for (let i = 1; i <= 4; i++) {
+        const d = i * 9.2 + 4;
+        const nwx = 30 - Math.cos(0.62) * d;
+        const nwz = 4 - Math.sin(0.62) * d;
+        addJetBridge(nwx - 2.4, nwz - 3.6, Math.PI - 0.62, 5.2);
+        addJetBridge(nwx + 2.4, nwz + 3.6, -0.62, 5.0);
+
+        const swx = 30 - Math.cos(0.62) * d;
+        const swz = 4 + Math.sin(0.62) * d;
+        addJetBridge(swx - 2.4, swz + 3.6, 0.62, 5.2);
+        addJetBridge(swx + 2.4, swz - 3.6, Math.PI + 0.62, 5.0);
+      }
+    }
+
+    // --- NORTH SATELLITE CONCOURSE (NSC) + ICONIC SKY BRIDGE ---
+    {
+      const nsc = new THREE.Mesh(new THREE.BoxGeometry(30, 3.4, 9.2), glassFacadeMat);
+      nsc.position.set(58, 1.7, -30);
+      scene.add(nsc);
+      const nscRoof = new THREE.Mesh(new THREE.BoxGeometry(31.5, 0.6, 10.6), roofMetalMat);
+      nscRoof.position.set(58, 3.65, -30);
+      scene.add(nscRoof);
+
+      // Sky Bridge spanning high over the north apron taxilane (A380 clearance!)
+      const bridgeSpan = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.7, 26), glassFacadeMat);
+      bridgeSpan.position.set(60, 5.3, -15);
+      scene.add(bridgeSpan);
+      const bridgeRoof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.35, 26.5), roofMetalMat);
+      bridgeRoof.position.set(60, 6.3, -15);
+      scene.add(bridgeRoof);
+      // Twin portal towers
+      for (const bz of [-3, -26]) {
+        const portal = new THREE.Mesh(new THREE.BoxGeometry(4.5, 5.8, 3.8), concreteMat);
+        portal.position.set(60, 2.9, bz);
+        scene.add(portal);
+      }
+
+      for (const gx of [48, 56, 66]) {
+        addJetBridge(gx, -34.6, Math.PI, 4.6);
+      }
+    }
+
+    // --- MIDFIELD CONCOURSE (MFC) ---
+    {
+      const mfc = new THREE.Mesh(new THREE.BoxGeometry(48, 3.6, 10.8), glassFacadeMat);
+      mfc.position.set(-44, 1.8, 4);
+      scene.add(mfc);
+      const mfcRoof = new THREE.Mesh(new THREE.BoxGeometry(50, 0.7, 12.6), roofMetalMat);
+      mfcRoof.position.set(-44, 3.9, 4);
+      scene.add(mfcRoof);
+
+      for (const gx of [-62, -53, -44, -35, -26]) {
+        addJetBridge(gx, -1.6, Math.PI, 5.2);
+        addJetBridge(gx, 9.6, 0, 5.2);
+      }
+    }
+
+    // --- HKIA AIR TRAFFIC CONTROL TOWER (ATCT) ---
+    const towerBeacons = [];
+    {
+      const tower = new THREE.Group();
+      tower.position.set(76, 0, 24);
+
+      // Base operations podium
+      const base = new THREE.Mesh(new THREE.BoxGeometry(10.5, 3.2, 8.5), concreteMat);
+      base.position.set(0, 1.6, 0);
+      tower.add(base);
+
+      // Tapered concrete shaft
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.5, 11.2, 12), concreteMat);
+      shaft.position.set(0, 8.2, 0);
+      tower.add(shaft);
+
+      // Technical collar beneath cab
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 2.1, 1.5, 16), darkSteelMat);
+      collar.position.set(0, 14.1, 0);
+      tower.add(collar);
+
+      // Iconic outward-sloping illuminated ATC glass control cab
+      const cabGlass = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 3.2, 2.2, 16),
+        new THREE.MeshStandardMaterial({
+          color: 0x6fd9ff,
+          emissive: 0x2da6e0,
+          emissiveIntensity: 0.75,
+          roughness: 0.12,
+          metalness: 0.4,
+          transparent: true,
+          opacity: 0.85
+        })
+      );
+      cabGlass.position.set(0, 15.8, 0);
+      tower.add(cabGlass);
+
+      // Glowing ATC console ring inside cab
+      const consoleRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.1, 0.3, 8, 18),
+        new THREE.MeshBasicMaterial({ color: 0xffd27a })
+      );
+      consoleRing.rotation.x = Math.PI / 2;
+      consoleRing.position.set(0, 15.4, 0);
+      tower.add(consoleRing);
+
+      // Overhanging cab roof & radar radome
+      const cabRoof = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.3, 0.65, 16), roofMetalMat);
+      cabRoof.position.set(0, 17.2, 0);
+      tower.add(cabRoof);
+
+      const radome = new THREE.Mesh(
+        new THREE.SphereGeometry(1.15, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.45 })
+      );
+      radome.position.set(0, 18.4, 0);
+      tower.add(radome);
+
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 3.2, 6), roofMetalMat);
+      spire.position.set(1.6, 19.0, -1.0);
+      tower.add(spire);
+
+      // Red aviation obstruction beacon
+      const beacon = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTexWhite,
+          color: 0xff2b3a,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      beacon.position.set(1.6, 20.8, -1.0);
+      beacon.scale.set(3.2, 3.2, 1);
+      tower.add(beacon);
+      towerBeacons.push(beacon);
+
+      scene.add(tower);
+    }
+
+    // --- CARGO APRON, SUPERTERMINAL 1 (HACTL), CATHAY CARGO, DHL HUB & HAECO HANGARS ---
+    {
+      // SuperTerminal 1 (HACTL)
+      const st1 = new THREE.Mesh(
+        new THREE.BoxGeometry(46, 6.2, 22),
+        new THREE.MeshStandardMaterial({ color: 0x364459, roughness: 0.72, metalness: 0.25 })
+      );
+      st1.position.set(70, 3.1, 124);
+      scene.add(st1);
+      const st1Trim = new THREE.Mesh(new THREE.BoxGeometry(46.5, 0.8, 22.4), new THREE.MeshBasicMaterial({ color: 0x2c9be8 }));
+      st1Trim.position.set(70, 5.6, 124);
+      scene.add(st1Trim);
+
+      // Cathay Pacific Cargo Terminal
+      const cpct = new THREE.Mesh(
+        new THREE.BoxGeometry(44, 5.6, 20),
+        new THREE.MeshStandardMaterial({ color: 0x2f3e4a, roughness: 0.7, metalness: 0.28 })
+      );
+      cpct.position.set(-8, 2.8, 124);
+      scene.add(cpct);
+      const cpctTrim = new THREE.Mesh(new THREE.BoxGeometry(44.4, 0.75, 20.4), new THREE.MeshBasicMaterial({ color: 0x008a88 }));
+      cpctTrim.position.set(-8, 5.1, 124);
+      scene.add(cpctTrim);
+
+      // DHL Central Asia Hub
+      const dhl = new THREE.Mesh(
+        new THREE.BoxGeometry(30, 4.4, 18),
+        new THREE.MeshStandardMaterial({ color: 0x3b3f47, roughness: 0.75 })
+      );
+      dhl.position.set(-64, 2.2, 124);
+      scene.add(dhl);
+      const dhlTrim = new THREE.Mesh(new THREE.BoxGeometry(30.4, 0.9, 18.4), new THREE.MeshBasicMaterial({ color: 0xffcc00 }));
+      dhlTrim.position.set(-64, 4.1, 124);
+      scene.add(dhlTrim);
+
+      // HAECO Curved Maintenance Hangars (West Cargo Apron)
+      for (const hx of [-104, -124]) {
+        const hangarBody = new THREE.Mesh(
+          new THREE.BoxGeometry(16, 4.8, 16),
+          new THREE.MeshStandardMaterial({ color: 0x435064, roughness: 0.78 })
+        );
+        hangarBody.position.set(hx, 2.4, 122);
+        scene.add(hangarBody);
+
+        const hangarArch = new THREE.Mesh(
+          new THREE.CylinderGeometry(8.2, 8.2, 16.4, 14, 1, false, 0, Math.PI),
+          roofMetalMat
+        );
+        hangarArch.rotation.x = Math.PI / 2;
+        hangarArch.scale.set(1, 0.35, 1);
+        hangarArch.position.set(hx, 4.8, 122);
+        scene.add(hangarArch);
+
+        // Warm lit hangar doorway facing north toward apron
+        const bayDoor = new THREE.Mesh(
+          new THREE.PlaneGeometry(12.5, 3.6),
+          new THREE.MeshBasicMaterial({ color: 0xffd796 })
+        );
+        bayDoor.rotation.y = Math.PI;
+        bayDoor.position.set(hx, 1.9, 113.9);
+        scene.add(bayDoor);
+      }
+
+      // Apron Floodlight Masts across T1, Midfield, NSC, and Cargo Apron
+      const floodCoords = [
+        [92, -16], [52, -14], [14, -22], [14, 28], [62, 22], [92, 24],
+        [-22, -12], [-64, -12], [-22, 20], [-64, 20],
+        [44, -36], [72, -36],
+        [92, 108], [46, 108], [10, 108], [-32, 108], [-78, 108], [-114, 108]
+      ];
+      for (const [fx, fz] of floodCoords) {
+        addFloodlightMast(fx, fz, 11.2);
+      }
+    }
+
+    /* ============================================================================
+     * 7. MULTI-PART 3D AIRCRAFT FLEET BUILDER (A388, B77W, A359, B748, A321)
+     * ========================================================================== */
+    const AIRLINES = {
+      CPA: { name: 'Cathay Pacific',    iata: 'CX', body: 0xf1f5f7, tail: 0x006564, accent: 0xffffff, belly: 0xd9e3e6, swatch: '#008c8a' },
+      HKE: { name: 'HK Express',        iata: 'UO', body: 0xf6f7fb, tail: 0x5c2d91, accent: 0xe63b8c, belly: 0x5c2d91, swatch: '#8b4de0' },
+      CRK: { name: 'Hong Kong Airlines',iata: 'HX', body: 0xf7f7f9, tail: 0xc8102e, accent: 0xf4b41a, belly: 0xe3e7ed, swatch: '#e0243d' },
+      DLH: { name: 'Lufthansa',         iata: 'LH', body: 0xf5f7fa, tail: 0x05164d, accent: 0xf9ba00, belly: 0xdbe2eb, swatch: '#2957c4' },
+      BAW: { name: 'British Airways',   iata: 'BA', body: 0xf4f7fb, tail: 0x0b2563, accent: 0xd91c2a, belly: 0x0b2563, swatch: '#3266d6' },
+      ANA: { name: 'All Nippon Airways',iata: 'NH', body: 0xf6f8fc, tail: 0x004098, accent: 0x16a0db, belly: 0xdde4ee, swatch: '#1d76e8' },
+      SIA: { name: 'Singapore Airlines',iata: 'SQ', body: 0xf7f6f2, tail: 0x00266b, accent: 0xf2a900, belly: 0xe4dfd1, swatch: '#f2a900' },
+      CPC: { name: 'Cathay Cargo',      iata: 'CX', body: 0xe7edf0, tail: 0x005d5c, accent: 0x99d6d4, belly: 0xcfdad9, swatch: '#00a39e' },
+      UPS: { name: 'UPS Airlines',      iata: '5X', body: 0xf4f1ea, tail: 0x3a1f16, accent: 0xfab818, belly: 0x3a1f16, swatch: '#d69524' },
+      FDX: { name: 'FedEx Express',     iata: 'FX', body: 0xf5f6fa, tail: 0x4d148c, accent: 0xff6600, belly: 0xdce1eb, swatch: '#ff6600' },
+      AHK: { name: 'DHL / Air HK',      iata: 'LD', body: 0xffcc00, tail: 0xffcc00, accent: 0xd40511, belly: 0xe8b700, swatch: '#ffcc00' },
+      CLX: { name: 'Cargolux',          iata: 'CV', body: 0xf4f7fa, tail: 0xd61c29, accent: 0x1e64b4, belly: 0xdde3eb, swatch: '#e63946' },
+      GEN: { name: 'International',     iata: 'INT',body: 0xeef3fa, tail: 0x2b6cb0, accent: 0x63b3ed, belly: 0xd5dfec, swatch: '#38d9f5' }
+    };
+
+    const AIRCRAFT_SPECS = {
+      A388: {
+        name: 'Airbus A380-800', len: 7.3, span: 8.0, radius: 0.42, doubleDeck: true, hump: false,
+        engines: 4, engPos: [1.55, 2.85], engRad: 0.17, tailH: 2.05, winglet: 'fence', airbusStrobe: true
+      },
+      B77W: {
+        name: 'Boeing 777-300ER', len: 7.4, span: 6.5, radius: 0.32, doubleDeck: false, hump: false,
+        engines: 2, engPos: [1.35], engRad: 0.18, tailH: 1.72, winglet: 'raked', airbusStrobe: false
+      },
+      A359: {
+        name: 'Airbus A350-900', len: 6.7, span: 6.5, radius: 0.30, doubleDeck: false, hump: false,
+        engines: 2, engPos: [1.30], engRad: 0.16, tailH: 1.62, winglet: 'sharklet', airbusStrobe: true, mask: true
+      },
+      B748: {
+        name: 'Boeing 747-8F', len: 7.6, span: 6.85, radius: 0.34, doubleDeck: false, hump: true,
+        engines: 4, engPos: [1.45, 2.55], engRad: 0.15, tailH: 1.85, winglet: 'raked', airbusStrobe: false
+      },
+      A321: {
+        name: 'Airbus A321neo', len: 4.5, span: 3.6, radius: 0.21, doubleDeck: false, hump: false,
+        engines: 2, engPos: [0.76], engRad: 0.115, tailH: 1.15, winglet: 'sharklet', airbusStrobe: true
+      }
+    };
+
+    function createSweptWingGeometry(halfSpan, rootChord, tipChord, sweepBack, thickness) {
+      const shape = new THREE.Shape();
+      // X = along aircraft (+X forward), Y = along wing span (+Y outward)
+      shape.moveTo(rootChord * 0.55, 0);
+      shape.lineTo(rootChord * 0.55 - sweepBack, halfSpan);
+      shape.lineTo(rootChord * 0.55 - sweepBack - tipChord, halfSpan);
+      shape.lineTo(-rootChord * 0.45, 0);
+      shape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+      // Rotate so shape X stays +X (forward), shape Y maps to +Z (starboard), depth maps to +Y
+      geo.rotateX(Math.PI / 2);
+      return geo;
+    }
+
+    function createTailFinGeometry(height, rootChord, tipChord, sweepBack, thickness) {
+      const shape = new THREE.Shape();
+      shape.moveTo(rootChord * 0.5, 0);
+      shape.lineTo(rootChord * 0.5 - sweepBack, height);
+      shape.lineTo(rootChord * 0.5 - sweepBack - tipChord, height);
+      shape.lineTo(-rootChord * 0.5, 0);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+      geo.translate(0, 0, -thickness / 2);
+      return geo;
+    }
+
+    function buildAircraftModel(typeCode, airlineCode) {
+      const spec = AIRCRAFT_SPECS[typeCode] || AIRCRAFT_SPECS.B77W;
+      const al = AIRLINES[airlineCode] || AIRLINES.CPA;
+      const root = new THREE.Group(); // Local +X = nose forward, +Y = up, +Z = right wing (starboard)
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color: al.body, roughness: 0.34, metalness: 0.22 });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: al.belly, roughness: 0.42, metalness: 0.28 });
+      const wingMat = new THREE.MeshStandardMaterial({ color: 0xd4dde6, roughness: 0.38, metalness: 0.34 });
+      const tailMat = new THREE.MeshStandardMaterial({ color: al.tail, roughness: 0.36, metalness: 0.18 });
+      const accentMat = new THREE.MeshStandardMaterial({ color: al.accent, roughness: 0.35, metalness: 0.2 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x171d26, roughness: 0.65, metalness: 0.45 });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xc2ccd6, roughness: 0.22, metalness: 0.78 });
+
+      const bodyY = spec.radius + 0.34;
+      const cylLen = spec.len * 0.66;
+
+      // Main cylindrical fuselage
+      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(spec.radius, spec.radius, cylLen, 14), bodyMat);
+      fuse.rotation.z = -Math.PI / 2;
+      fuse.scale.set(1, 1, spec.doubleDeck ? 0.86 : 0.96);
+      if (spec.doubleDeck) fuse.scale.x = 1.28; // taller oval cross-section on A380
+      fuse.position.set(0, bodyY, 0);
+      root.add(fuse);
+
+      // Nose cone (radome)
+      const noseLen = spec.len * 0.17;
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(spec.radius, 12, 10), bodyMat);
+      nose.scale.set(noseLen / spec.radius, spec.doubleDeck ? 1.15 : 0.96, 0.92);
+      nose.position.set(cylLen * 0.5, bodyY - (spec.doubleDeck ? 0.04 : 0.02), 0);
+      root.add(nose);
+
+      // Tapered tail cone
+      const tailConeLen = spec.len * 0.22;
+      const tailCone = new THREE.Mesh(new THREE.ConeGeometry(spec.radius * 0.96, tailConeLen, 12), bodyMat);
+      tailCone.rotation.z = Math.PI / 2;
+      tailCone.position.set(-cylLen * 0.5 - tailConeLen * 0.48, bodyY + spec.radius * 0.12, 0);
+      root.add(tailCone);
+
+      // B747-8F Upper Deck Hump
+      if (spec.hump) {
+        const hump = new THREE.Mesh(new THREE.CapsuleGeometry(spec.radius * 0.62, spec.len * 0.18, 6, 10), bodyMat);
+        hump.rotation.z = Math.PI / 2;
+        hump.position.set(cylLen * 0.26, bodyY + spec.radius * 0.58, 0);
+        root.add(hump);
+      }
+
+      // Belly fairing / wingbox
+      const wingBox = new THREE.Mesh(new THREE.BoxGeometry(spec.len * 0.24, spec.radius * 0.52, spec.radius * 1.9), bellyMat);
+      wingBox.position.set(0.1, bodyY - spec.radius * 0.68, 0);
+      root.add(wingBox);
+
+      // Cockpit windshield (with A350 raccoon mask)
+      const cockpit = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.radius * 0.72, spec.radius * 0.34, spec.radius * (spec.mask ? 1.48 : 1.18)),
+        darkMat
+      );
+      cockpit.position.set(cylLen * 0.5 + noseLen * 0.32, bodyY + spec.radius * (spec.hump ? 0.82 : 0.35), 0);
+      root.add(cockpit);
+
+      // Subtle glowing passenger cabin window strip (skip full windows on freighter B748)
+      if (!spec.hump) {
+        const winMat = new THREE.MeshBasicMaterial({ color: 0xffe4ad });
+        for (const side of [-1, 1]) {
+          const strip = new THREE.Mesh(new THREE.PlaneGeometry(cylLen * 0.82, 0.08), winMat);
+          strip.position.set(0.05, bodyY + spec.radius * 0.18, side * (spec.radius * 0.96));
+          strip.rotation.y = side > 0 ? 0 : Math.PI;
+          root.add(strip);
+          if (spec.doubleDeck) {
+            const upperStrip = strip.clone();
+            upperStrip.position.y = bodyY + spec.radius * 0.65;
+            upperStrip.scale.x = 0.85;
+            root.add(upperStrip);
+          }
+        }
+      }
+
+      // Swept Main Wings (Starboard + Port)
+      const halfSpan = spec.span * 0.5;
+      const rootChord = spec.len * 0.23;
+      const tipChord = spec.len * 0.065;
+      const sweep = halfSpan * 0.62;
+      const wingY = bodyY - spec.radius * 0.25;
+
+      const rightWingGeo = createSweptWingGeometry(halfSpan, rootChord, tipChord, sweep, 0.09);
+      const rightWing = new THREE.Mesh(rightWingGeo, wingMat);
+      rightWing.position.set(0.15, wingY, 0);
+      rightWing.rotation.x = -0.055; // dihedral up
+      root.add(rightWing);
+
+      const leftWing = rightWing.clone();
+      leftWing.scale.z = -1;
+      leftWing.rotation.x = 0.055;
+      root.add(leftWing);
+
+      // Winglets / Sharklets / Wingtip Fences
+      const tipX = 0.15 + rootChord * 0.55 - sweep - tipChord * 0.5;
+      const tipY = wingY + Math.sin(0.055) * halfSpan;
+      for (const side of [-1, 1]) {
+        const wlH = spec.winglet === 'sharklet' ? 0.44 : spec.winglet === 'fence' ? 0.34 : 0.18;
+        const wl = new THREE.Mesh(new THREE.BoxGeometry(tipChord * 0.95, wlH, 0.05), tailMat);
+        wl.position.set(tipX, tipY + wlH * 0.42, side * halfSpan);
+        wl.rotation.x = side * (spec.winglet === 'raked' ? 0.72 : 0.22);
+        root.add(wl);
+      }
+
+      // Horizontal Stabilizers
+      const hStabSpan = spec.span * 0.19;
+      const hStabGeo = createSweptWingGeometry(hStabSpan, spec.len * 0.11, spec.len * 0.04, hStabSpan * 0.58, 0.06);
+      const rightStab = new THREE.Mesh(hStabGeo, wingMat);
+      rightStab.position.set(-cylLen * 0.5 - tailConeLen * 0.44, bodyY + spec.radius * 0.14, 0);
+      root.add(rightStab);
+      const leftStab = rightStab.clone();
+      leftStab.scale.z = -1;
+      root.add(leftStab);
+
+      // Vertical Tail Fin with Airline Livery + Accent Stripe
+      const finGeo = createTailFinGeometry(spec.tailH, spec.len * 0.17, spec.len * 0.065, spec.tailH * 0.55, 0.09);
+      const fin = new THREE.Mesh(finGeo, tailMat);
+      fin.position.set(-cylLen * 0.5 - tailConeLen * 0.35, bodyY + spec.radius * 0.35, 0);
+      root.add(fin);
+
+      const accentBar = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.len * 0.09, spec.tailH * 0.22, 0.105),
+        accentMat
+      );
+      accentBar.position.set(-cylLen * 0.5 - tailConeLen * 0.52, bodyY + spec.radius * 0.35 + spec.tailH * 0.52, 0);
+      accentBar.rotation.z = 0.42;
+      root.add(accentBar);
+
+      // Underwing Turbofan Engines (Twin or Quad)
+      for (const ez of spec.engPos) {
+        const engX = 0.32 - (ez / halfSpan) * sweep * 0.76;
+        const engY = wingY + Math.sin(0.055) * ez - spec.engRad * 1.15;
+        for (const side of [-1, 1]) {
+          const engGroup = new THREE.Group();
+          engGroup.position.set(engX, engY, side * ez);
+
+          const pylon = new THREE.Mesh(new THREE.BoxGeometry(spec.engRad * 2.2, spec.engRad * 0.9, 0.07), wingMat);
+          pylon.position.set(-0.08, spec.engRad * 0.8, 0);
+          engGroup.add(pylon);
+
+          const nacelle = new THREE.Mesh(
+            new THREE.CylinderGeometry(spec.engRad, spec.engRad * 0.88, spec.engRad * 3.1, 10),
+            bodyMat
+          );
+          nacelle.rotation.z = Math.PI / 2;
+          engGroup.add(nacelle);
+
+          const intake = new THREE.Mesh(
+            new THREE.CylinderGeometry(spec.engRad * 0.86, spec.engRad * 0.86, 0.08, 10),
+            darkMat
+          );
+          intake.rotation.z = Math.PI / 2;
+          intake.position.set(spec.engRad * 1.54, 0, 0);
+          engGroup.add(intake);
+
+          const lip = new THREE.Mesh(
+            new THREE.TorusGeometry(spec.engRad * 0.92, 0.028, 6, 10),
+            chromeMat
+          );
+          lip.rotation.y = Math.PI / 2;
+          lip.position.set(spec.engRad * 1.52, 0, 0);
+          engGroup.add(lip);
+
+          root.add(engGroup);
+        }
+      }
+
+      // Retractable Landing Gear Group
+      const gearGroup = new THREE.Group();
+      const strutH = 0.46;
+      const wheelMat = darkMat;
+      const addGearLeg = (gx, gz, wheelCount = 2) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, strutH, 6), chromeMat);
+        leg.position.set(gx, strutH * 0.5, gz);
+        gearGroup.add(leg);
+        for (let w = 0; w < wheelCount; w++) {
+          const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 8), wheelMat);
+          tire.rotation.x = Math.PI / 2;
+          tire.position.set(gx, 0.11, gz + (w - (wheelCount - 1) / 2) * 0.13);
+          gearGroup.add(tire);
+        }
+      };
+      addGearLeg(cylLen * 0.44, 0, 2);
+      addGearLeg(-0.15, spec.radius * 1.35, 2);
+      addGearLeg(-0.15, -spec.radius * 1.35, 2);
+      root.add(gearGroup);
+
+      // Exterior Aviation Lights (Anti-Collision Red Beacons, Wingtip Nav Lights, White Strobes, Nose Headlight)
+      const makeLightSprite = (hex, scale) => {
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTexWhite,
+            color: hex,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          })
+        );
+        sp.scale.set(scale, scale, 1);
+        return sp;
+      };
+
+      const topBeacon = makeLightSprite(0xff2634, 1.35);
+      topBeacon.position.set(0.2, bodyY + spec.radius * (spec.doubleDeck ? 1.38 : 1.1), 0);
+      root.add(topBeacon);
+
+      const botBeacon = makeLightSprite(0xff2634, 1.15);
+      botBeacon.position.set(-0.2, bodyY - spec.radius * 1.05, 0);
+      root.add(botBeacon);
+
+      // Port (Left, -Z) = Red nav light; Starboard (Right, +Z) = Green nav light
+      const navRed = makeLightSprite(0xff2c38, 1.05);
+      navRed.position.set(tipX + 0.08, tipY + 0.05, -halfSpan);
+      root.add(navRed);
+
+      const navGreen = makeLightSprite(0x28ff7c, 1.05);
+      navGreen.position.set(tipX + 0.08, tipY + 0.05, halfSpan);
+      root.add(navGreen);
+
+      const strobeL = makeLightSprite(0xffffff, 1.85);
+      strobeL.position.set(tipX - 0.05, tipY + 0.06, -halfSpan);
+      root.add(strobeL);
+
+      const strobeR = makeLightSprite(0xffffff, 1.85);
+      strobeR.position.set(tipX - 0.05, tipY + 0.06, halfSpan);
+      root.add(strobeR);
+
+      const taxiLight = makeLightSprite(0xfff1cc, 2.3);
+      taxiLight.position.set(cylLen * 0.54, 0.42, 0);
+      root.add(taxiLight);
+
+      return {
+        root,
+        gearGroup,
+        lights: { topBeacon, botBeacon, strobeL, strobeR, taxiLight },
+        spec,
+        airline: al,
+        tagHeight: bodyY + spec.tailH + 1.3
+      };
+    }
+
+    // Subtle touchdown tire smoke particle pool
+    const smokeParticles = [];
+    function spawnTouchdownSmoke(pos) {
+      for (let i = 0; i < 4; i++) {
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTexWhite,
+            color: 0xdbe6f2,
+            transparent: true,
+            opacity: 0.45,
+            depthWrite: false
+          })
+        );
+        sp.position.set(pos.x + (Math.random() - 0.5) * 1.4, 0.45, pos.z + (Math.random() - 0.5) * 1.4);
+        sp.scale.set(1.6, 1.6, 1);
+        scene.add(sp);
+        smokeParticles.push({ sprite: sp, age: 0, maxAge: 1.8 + Math.random() * 0.6, vx: -1.5, vy: 0.8 + Math.random() * 0.5 });
+      }
+    }
+
+    /* ============================================================================
+     * 8. REAL-TIME GROUND & AIRFIELD OPERATIONS ENGINE + OPENSKY LIVE ADS-B
+     * ========================================================================== */
+    // Curated HKIA Gate & Taxiway Route Templates (all follow our exact painted taxiways!)
+    const GATES = [
+      { id: 'G24',  x: 66,   z: 16.5, heading: Math.PI / 2,  apron: 'T1-S',    pushZ: 34,  rwy: '07R', exitTwy: 'H5' },
+      { id: 'G28',  x: 46,   z: 16.5, heading: Math.PI / 2,  apron: 'T1-S',    pushZ: 34,  rwy: '07R', exitTwy: 'H2' },
+      { id: 'G35',  x: 11,   z: 24.5, heading: 0.95,         apron: 'T1-SW',   pushZ: 34,  rwy: '07R', exitTwy: 'H2' },
+      { id: 'G44',  x: 11,   z: -16.5,heading: -0.95,        apron: 'T1-NW',   pushZ: -26, rwy: '07C', exitTwy: 'B4' },
+      { id: 'G18',  x: 76,   z: -8.5, heading: -Math.PI / 2, apron: 'T1-N',    pushZ: -26, rwy: '07C', exitTwy: 'B6' },
+      { id: 'G206', x: -35,  z: 15.5, heading: Math.PI / 2,  apron: 'MFC-S',   pushZ: 34,  rwy: '07R', exitTwy: 'H2' },
+      { id: 'G212', x: -53,  z: -7.5, heading: -Math.PI / 2, apron: 'MFC-N',   pushZ: -26, rwy: '07C', exitTwy: 'B4' },
+      { id: 'G506', x: 48,   z: -39.8,heading: -Math.PI / 2, apron: 'NSC',     pushZ: -44, rwy: '07C', exitTwy: 'B6' },
+      { id: 'C14',  x: 56,   z: 108.5,heading: -Math.PI / 2, apron: 'CARGO',   pushZ: 102, rwy: '07R', exitTwy: 'J6' },
+      { id: 'C22',  x: -14,  z: 108.5,heading: -Math.PI / 2, apron: 'CARGO',   pushZ: 102, rwy: '07R', exitTwy: 'J2' },
+      { id: 'C31',  x: -66,  z: 108.5,heading: -Math.PI / 2, apron: 'DHL-HUB', pushZ: 102, rwy: '07R', exitTwy: 'J2' }
+    ];
+
+    function buildDepartureRoute(gate) {
+      const pts = [];
+      const add = (x, z, tag, speed = 2.6) => pts.push({ x, z, tag, speed });
+
+      // 1. Pushback straight/curved out to taxilane
+      add(gate.x, gate.z, 'At Gate', 0);
+      add(gate.x, gate.pushZ, 'Pushback', 0.85);
+
+      if (gate.apron === 'CARGO' || gate.apron === 'DHL-HUB') {
+        add(gate.x, 90, 'Taxiing J6', 2.4);
+        add(-110, 90, 'Taxiing J2', 2.7);
+        add(-110, 80.5, 'Holding 07R', 1.4); // Hold short at J2 red stop bar!
+        add(-110, 72, 'Line Up 07R', 1.8);
+        return { waypoints: pts, holdIdx: pts.length - 2, rwy: '07R', rwyZ: 72, depStartX: -110, depEndX: 202 };
+      }
+
+      if (gate.rwy === '07R') {
+        const entryX = gate.x < -10 ? -164 : -96;
+        const twyLabel = entryX === -164 ? 'Taxiing H1' : 'Taxiing H2';
+        add(gate.x, 54, 'Taxiing H5', 2.5);
+        add(entryX, 54, twyLabel, 2.8);
+        add(entryX, 63.2, 'Holding 07R', 1.4); // Hold short at red stop bar!
+        add(entryX, 72, 'Line Up 07R', 1.8);
+        return { waypoints: pts, holdIdx: pts.length - 2, rwy: '07R', rwyZ: 72, depStartX: entryX, depEndX: 202 };
+      } else {
+        // Departing 07C via B4 or B1
+        const entryX = gate.x < -20 ? -176 : -62;
+        const twyLabel = entryX === -176 ? 'Taxiing B1' : 'Taxiing B4';
+        if (gate.pushZ !== -44) add(gate.x, -44, 'Taxiing B6', 2.5);
+        add(entryX, -44, twyLabel, 2.8);
+        add(entryX, -53.2, 'Holding 07C', 1.4); // Hold short at red stop bar!
+        add(entryX, -62, 'Line Up 07C', 1.8);
+        return { waypoints: pts, holdIdx: pts.length - 2, rwy: '07C', rwyZ: -62, depStartX: entryX, depEndX: 190 };
+      }
+    }
+
+    function buildArrivalTaxiRoute(rwyName, gate) {
+      const pts = [];
+      const add = (x, z, tag, speed = 2.6) => pts.push({ x, z, tag, speed });
+
+      if (rwyName === '07L') {
+        // Land on 07L (z = -170), vacate south at P5 (x=24) or P8 (x=162), cross K3/W1 to apron
+        add(24, -170, 'Vacating P5', 2.8);
+        add(24, -152, 'Taxiing P5', 2.9);
+        add(-86, -152, 'Taxiing P2', 3.0);
+        add(-86, -80, 'Taxiing K3', 2.9);
+        add(-86, -44, 'Taxiing K1', 2.8);
+        if (gate.apron === 'CARGO' || gate.apron === 'DHL-HUB') {
+          add(-86, 54, 'Taxiing K1', 2.8);
+          add(-96, 54, 'Taxiing H2', 2.5);
+          add(-96, 90, 'Taxiing J2', 2.6);
+          add(gate.x, 90, 'Taxiing J6', 2.5);
+          add(gate.x, gate.pushZ, 'Approaching Stand', 1.6);
+        } else {
+          add(-86, gate.pushZ, 'Taxiing K1', 2.6);
+          add(gate.x, gate.pushZ, 'Taxiing Apron', 2.1);
+        }
+        add(gate.x, gate.z, 'At Gate', 1.1);
+      } else {
+        // Land on 07C (z = -62), vacate south at B6 (x=22) or B8 (x=118)
+        const vacX = gate.x > 40 ? 118 : 22;
+        add(vacX, -62, vacX === 118 ? 'Vacating B8' : 'Vacating B6', 2.8);
+        add(vacX, -44, vacX === 118 ? 'Taxiing B8' : 'Taxiing B6', 2.8);
+        if (gate.pushZ > 0) {
+          add(-86, -44, 'Taxiing B4', 2.8);
+          add(-86, gate.pushZ, 'Taxiing K1', 2.6);
+          add(gate.x, gate.pushZ, 'Taxiing Apron', 2.1);
+        } else {
+          add(gate.x, -44, 'Taxiing B6', 2.5);
+          add(gate.x, gate.pushZ, 'Approaching Gate', 1.8);
+        }
+        add(gate.x, gate.z, 'At Gate', 1.1);
+      }
+      return pts;
+    }
+
+    const SIM_SCHEDULE = [
+      // Departures
+      { cs: 'CPA 884', al: 'CPA', type: 'B77W', reg: 'B-KPY', kind: 'DEP', dest: 'LAX', orig: 'HKG', gateIdx: 0, phase: 'takeoff',  schedOff: -4,  estOff: 0 },
+      { cs: 'DLH 796', al: 'DLH', type: 'A388', reg: 'D-AIMC',kind: 'DEP', dest: 'FRA', orig: 'HKG', gateIdx: 4, phase: 'holding',  schedOff: 2,   estOff: 4 },
+      { cs: 'HKE 602', al: 'HKE', type: 'A321', reg: 'B-KKA', kind: 'DEP', dest: 'KIX', orig: 'HKG', gateIdx: 5, phase: 'taxi',     schedOff: 6,   estOff: 7 },
+      { cs: 'BAW 028', al: 'BAW', type: 'A388', reg: 'G-XLEF',kind: 'DEP', dest: 'LHR', orig: 'HKG', gateIdx: 1, phase: 'taxi',     schedOff: 10,  estOff: 12 },
+      { cs: 'UPS 061', al: 'UPS', type: 'B748', reg: 'N614UP',kind: 'DEP', dest: 'ANC', orig: 'HKG', gateIdx: 8, phase: 'taxi',     schedOff: 8,   estOff: 8 },
+      { cs: 'CPA 524', al: 'CPA', type: 'A359', reg: 'B-LRQ', kind: 'DEP', dest: 'NRT', orig: 'HKG', gateIdx: 2, phase: 'pushback', schedOff: 14,  estOff: 15 },
+      { cs: 'SIA 895', al: 'SIA', type: 'A359', reg: '9V-SMV',kind: 'DEP', dest: 'SIN', orig: 'HKG', gateIdx: 6, phase: 'taxi',     schedOff: 9,   estOff: 11 },
+      { cs: 'CRK 707', al: 'CRK', type: 'A321', reg: 'B-LPO', kind: 'DEP', dest: 'DPS', orig: 'HKG', gateIdx: 7, phase: 'pushback', schedOff: 16,  estOff: 18 },
+      { cs: 'FDX 518', al: 'FDX', type: 'B748', reg: 'N892FD',kind: 'DEP', dest: 'MEM', orig: 'HKG', gateIdx: 9, phase: 'holding',  schedOff: 5,   estOff: 6 },
+      { cs: 'ANA 812', al: 'ANA', type: 'B77W', reg: 'JA795A',kind: 'DEP', dest: 'HND', orig: 'HKG', gateIdx: 3, phase: 'gate',     schedOff: 22,  estOff: 22 },
+
+      // Arrivals
+      { cs: 'CPA 252', al: 'CPA', type: 'B77W', reg: 'B-KQX', kind: 'ARR', orig: 'LHR', dest: 'HKG', gateIdx: 1, rwy: '07L', phase: 'approach', dist: 165, schedOff: 1,  estOff: 0 },
+      { cs: 'SIA 894', al: 'SIA', type: 'A388', reg: '9V-SKU',kind: 'ARR', orig: 'SIN', dest: 'HKG', gateIdx: 0, rwy: '07C', phase: 'approach', dist: 285, schedOff: 4,  estOff: 3 },
+      { cs: 'CPC 071', al: 'CPC', type: 'B748', reg: 'B-LJA', kind: 'ARR', orig: 'ANC', dest: 'HKG', gateIdx: 8, rwy: '07L', phase: 'approach', dist: 370, schedOff: 7,  estOff: 6 },
+      { cs: 'HKE 623', al: 'HKE', type: 'A321', reg: 'B-LEH', kind: 'ARR', orig: 'ICN', dest: 'HKG', gateIdx: 5, rwy: '07L', phase: 'taxi_in',  schedOff: -5, estOff: -4 },
+      { cs: 'ANA 859', al: 'ANA', type: 'A321', reg: 'JA146A',kind: 'ARR', orig: 'HND', dest: 'HKG', gateIdx: 7, rwy: '07C', phase: 'taxi_in',  schedOff: -3, estOff: -3 },
+      { cs: 'AHK 214', al: 'AHK', type: 'B748', reg: 'B-LDN', kind: 'ARR', orig: 'SIN', dest: 'HKG', gateIdx: 10,rwy: '07L', phase: 'landing',  schedOff: -1, estOff: 0 },
+      { cs: 'CLX 790', al: 'CLX', type: 'B748', reg: 'LX-VCM',kind: 'ARR', orig: 'LUX', dest: 'HKG', gateIdx: 9, rwy: '07C', phase: 'approach', dist: 455, schedOff: 11, estOff: 10 },
+      { cs: 'CRK 609', al: 'CRK', type: 'A359', reg: 'B-LGA', kind: 'ARR', orig: 'TPE', dest: 'HKG', gateIdx: 2, rwy: '07L', phase: 'taxi_in',  schedOff: -6, estOff: -5 },
+      { cs: 'BAW 031', al: 'BAW', type: 'B77W', reg: 'G-STBL',kind: 'ARR', orig: 'LHR', dest: 'HKG', gateIdx: 4, rwy: '07L', phase: 'approach', dist: 525, schedOff: 15, estOff: 14 },
+      { cs: 'CPA 100', al: 'CPA', type: 'A359', reg: 'B-LRE', kind: 'ARR', orig: 'SYD', dest: 'HKG', gateIdx: 3, rwy: '07C', phase: 'gate',     schedOff: -12,estOff: -11 }
+    ];
+
+    const aircraftRegistry = new Map(); // id -> FlightEntity
+    let selectedFlightId = 'SIM_CPA 884';
+    let hudTabMode = 'DEP'; // 'DEP' | 'ARR'
+
+    // Runway occupancy helper so holding aircraft wait cleanly behind red stop bars!
+    function isRunwayBusy(rwyName, excludeId) {
+      for (const f of aircraftRegistry.values()) {
+        if (f.id === excludeId || f.source === 'opensky') continue;
+        if (f.runway !== rwyName) continue;
+        if (f.phase === 'lineup' || f.phase === 'takeoff' || f.phase === 'landing') return true;
+        if (f.phase === 'approach' && f.pos.x > -310) return true;
+      }
+      return false;
+    }
+
+    function createSimFlight(cfg, idx) {
+      const gate = GATES[cfg.gateIdx % GATES.length];
+      const model = buildAircraftModel(cfg.type, cfg.al);
+      scene.add(model.root);
+
+      const depRoute = buildDepartureRoute(gate);
+      const arrRwy = cfg.rwy || (idx % 2 === 0 ? '07L' : '07C');
+      const arrRwyZ = arrRwy === '07L' ? -170 : -62;
+      const arrTaxi = buildArrivalTaxiRoute(arrRwy, gate);
+
+      const entity = {
+        id: `SIM_${cfg.cs}`,
+        source: 'sim',
+        callsign: cfg.cs,
+        airlineCode: cfg.al,
+        airlineName: AIRLINES[cfg.al].name,
+        swatch: AIRLINES[cfg.al].swatch,
+        typeCode: cfg.type,
+        aircraftName: AIRCRAFT_SPECS[cfg.type].name,
+        reg: cfg.reg,
+        kind: cfg.kind, // 'DEP' | 'ARR'
+        orig: cfg.orig,
+        dest: cfg.dest,
+        gate,
+        runway: cfg.kind === 'DEP' ? depRoute.rwy : arrRwy,
+        schedOff: cfg.schedOff,
+        estOff: cfg.estOff,
+        model,
+        phase: cfg.phase,
+        depRoute,
+        arrTaxi,
+        arrRwyZ,
+        wpIdx: 0,
+        pos: new THREE.Vector3(gate.x, 0, gate.z),
+        yaw: gate.heading,
+        pitch: 0,
+        roll: 0,
+        speed: 0,        // world units/sec (1 u/s ≈ 19.44 knots)
+        altFt: 0,
+        statusText: 'At Gate',
+        timer: 0,
+        beaconOffset: idx * 0.37,
+        smoked: false
+      };
+
+      // Initialize starting position by pre-seeded phase so airfield is busy immediately!
+      if (cfg.kind === 'DEP') {
+        if (cfg.phase === 'takeoff') {
+          entity.pos.set(depRoute.depStartX + 45, 0, depRoute.rwyZ);
+          entity.yaw = 0;
+          entity.speed = 6.2;
+          entity.statusText = `Departing ${depRoute.rwy}`;
+        } else if (cfg.phase === 'holding') {
+          const hp = depRoute.waypoints[depRoute.holdIdx];
+          entity.wpIdx = depRoute.holdIdx;
+          entity.pos.set(hp.x, 0, hp.z);
+          entity.yaw = hp.z < depRoute.rwyZ ? -Math.PI / 2 : Math.PI / 2;
+          entity.statusText = `Holding ${depRoute.rwy}`;
+          entity.timer = 4;
+        } else if (cfg.phase === 'taxi') {
+          const ti = Math.min(2, depRoute.holdIdx - 1);
+          const wp = depRoute.waypoints[ti];
+          entity.wpIdx = ti + 1;
+          entity.pos.set(wp.x + (idx % 3) * 14, 0, wp.z);
+          entity.yaw = Math.PI;
+          entity.speed = 2.4;
+          entity.statusText = wp.tag;
+        } else if (cfg.phase === 'pushback') {
+          entity.wpIdx = 1;
+          entity.pos.set(gate.x, 0, gate.z);
+          entity.yaw = gate.heading;
+          entity.statusText = 'Pushback';
+          entity.timer = 0;
+        } else {
+          entity.phase = 'gate';
+          entity.timer = 14 + (idx % 5) * 6;
+          entity.statusText = `Boarding ${gate.id}`;
+        }
+      } else {
+        // Arrival
+        if (cfg.phase === 'approach') {
+          const dist = cfg.dist || 220;
+          const x = -195 - dist;
+          const y = Math.max(0.4, (dist + 20) * 0.055);
+          entity.pos.set(x, y, arrRwyZ);
+          entity.yaw = 0;
+          entity.pitch = -0.04;
+          entity.speed = 7.4;
+          entity.statusText = `Approach ${arrRwy}`;
+        } else if (cfg.phase === 'landing') {
+          entity.pos.set(-145, 0, arrRwyZ);
+          entity.yaw = 0;
+          entity.speed = 6.2;
+          entity.statusText = `Landing ${arrRwy}`;
+        } else if (cfg.phase === 'taxi_in') {
+          const ti = Math.min(2 + (idx % 3), arrTaxi.length - 2);
+          entity.wpIdx = ti + 1;
+          entity.pos.set(arrTaxi[ti].x, 0, arrTaxi[ti].z);
+          entity.yaw = Math.PI / 2;
+          entity.speed = 2.4;
+          entity.statusText = arrTaxi[ti].tag;
+        } else {
+          entity.phase = 'gate';
+          entity.pos.set(gate.x, 0, gate.z);
+          entity.yaw = gate.heading;
+          entity.timer = 22 + (idx % 4) * 8;
+          entity.statusText = `Arrived ${gate.id}`;
+        }
+      }
+
+      syncModelTransform(entity);
+      aircraftRegistry.set(entity.id, entity);
+      return entity;
+    }
+
+    SIM_SCHEDULE.forEach((cfg, i) => createSimFlight(cfg, i));
+
+    function wrapAngle(a) {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    function dampAngle(current, target, rate, dt) {
+      const diff = wrapAngle(target - current);
+      return current + diff * Math.min(1, rate * dt);
+    }
+
+    function syncModelTransform(f) {
+      f.model.root.position.copy(f.pos);
+      f.model.root.rotation.set(f.roll, f.yaw, f.pitch, 'YXZ');
+      // Retract landing gear when airborne above ~2.8u (~28m)
+      f.model.gearGroup.visible = f.pos.y < 2.8;
+      f.altFt = Math.max(0, Math.round(f.pos.y * METERS_PER_UNIT * 3.28084));
+    }
+
+    function updateSimFlight(f, dt) {
+      // Check simple taxi separation so ground planes don't overlap
+      let taxiBlocked = false;
+      if (f.phase === 'taxi' || f.phase === 'taxi_in') {
+        const fx = Math.cos(f.yaw);
+        const fz = -Math.sin(f.yaw);
+        for (const other of aircraftRegistry.values()) {
+          if (other.id === f.id || other.pos.y > 1.2) continue;
+          const dx = other.pos.x - f.pos.x;
+          const dz = other.pos.z - f.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 13.5 && dist > 0.1) {
+            const ahead = (dx * fx + dz * fz) / dist;
+            if (ahead > 0.65) {
+              taxiBlocked = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (f.kind === 'DEP') {
+        if (f.phase === 'gate') {
+          f.speed = 0;
+          f.pitch = 0;
+          f.roll = 0;
+          f.timer -= dt;
+          f.statusText = `Boarding ${f.gate.id}`;
+          if (f.timer <= 0) {
+            f.phase = 'pushback';
+            f.wpIdx = 1;
+            f.statusText = 'Pushback';
+          }
+        } else if (f.phase === 'pushback') {
+          const target = f.depRoute.waypoints[1];
+          const dx = target.x - f.pos.x;
+          const dz = target.z - f.pos.z;
+          const dist = Math.hypot(dx, dz);
+          f.speed = 0.85;
+          if (dist < 1.2) {
+            f.phase = 'taxi';
+            f.wpIdx = 2;
+          } else {
+            f.pos.x += (dx / dist) * f.speed * dt;
+            f.pos.z += (dz / dist) * f.speed * dt;
+            // Nose remains pointing roughly toward terminal while reversing, then starts swinging
+            const desiredReverseYaw = Math.atan2(-dz, dx) + Math.PI;
+            f.yaw = dampAngle(f.yaw, desiredReverseYaw, 1.4, dt);
+          }
+          f.statusText = 'Pushback';
+        } else if (f.phase === 'taxi') {
+          const wp = f.depRoute.waypoints[f.wpIdx];
+          if (!wp) {
+            f.phase = 'holding';
+            return;
+          }
+          const dx = wp.x - f.pos.x;
+          const dz = wp.z - f.pos.z;
+          const dist = Math.hypot(dx, dz);
+          const targetYaw = Math.atan2(-dz, dx);
+          f.yaw = dampAngle(f.yaw, targetYaw, 3.0, dt);
+
+          const targetSpeed = taxiBlocked ? 0 : wp.speed;
+          f.speed += (targetSpeed - f.speed) * Math.min(1, 2.5 * dt);
+          if (dist > 0.2) {
+            f.pos.x += Math.cos(f.yaw) * f.speed * dt;
+            f.pos.z += -Math.sin(f.yaw) * f.speed * dt;
+          }
+          f.statusText = taxiBlocked ? 'Holding Taxi' : wp.tag;
+
+          if (dist < 2.2) {
+            if (f.wpIdx === f.depRoute.holdIdx) {
+              f.phase = 'holding';
+              f.timer = 4.5;
+              f.statusText = `Holding ${f.depRoute.rwy}`;
+            } else {
+              f.wpIdx++;
+            }
+          }
+        } else if (f.phase === 'holding') {
+          f.speed += (0 - f.speed) * Math.min(1, 4 * dt);
+          f.timer -= dt;
+          f.statusText = `Holding ${f.depRoute.rwy}`;
+          if (f.timer <= 0 && !isRunwayBusy(f.depRoute.rwy, f.id)) {
+            f.phase = 'lineup';
+            f.wpIdx = f.depRoute.waypoints.length - 1;
+            f.statusText = `Line Up ${f.depRoute.rwy}`;
+          }
+        } else if (f.phase === 'lineup') {
+          const wp = f.depRoute.waypoints[f.depRoute.waypoints.length - 1];
+          const dx = wp.x - f.pos.x;
+          const dz = wp.z - f.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 1.8) {
+            const targetYaw = Math.atan2(-dz, dx);
+            f.yaw = dampAngle(f.yaw, targetYaw, 3.2, dt);
+            f.speed = 2.0;
+            f.pos.x += Math.cos(f.yaw) * f.speed * dt;
+            f.pos.z += -Math.sin(f.yaw) * f.speed * dt;
+          } else {
+            f.pos.z += (f.depRoute.rwyZ - f.pos.z) * Math.min(1, 4 * dt);
+            f.yaw = dampAngle(f.yaw, 0, 3.8, dt);
+            f.speed = 1.6;
+            f.pos.x += f.speed * dt;
+            if (Math.abs(wrapAngle(f.yaw)) < 0.08) {
+              f.phase = 'takeoff';
+              f.statusText = `Departing ${f.depRoute.rwy}`;
+            }
+          }
+        } else if (f.phase === 'takeoff') {
+          f.yaw = dampAngle(f.yaw, 0, 4.0, dt);
+          f.speed = Math.min(11.8, f.speed + 1.45 * dt);
+          f.pos.x += Math.cos(f.yaw) * f.speed * dt;
+          f.pos.z += (f.depRoute.rwyZ - f.pos.z) * Math.min(1, 2.5 * dt);
+          // Rotate and lift off past Vr
+          if (f.speed > 7.6 || f.pos.x > 135) {
+            f.pitch = Math.min(0.21, f.pitch + 0.16 * dt);
+            f.pos.y += Math.sin(f.pitch) * f.speed * 1.15 * dt;
+          }
+          f.statusText = f.pos.y > 1.5 ? `Climbing ${f.depRoute.rwy}` : `Departing ${f.depRoute.rwy}`;
+          if (f.pos.y > 14) {
+            f.phase = 'climbout';
+          }
+        } else if (f.phase === 'climbout') {
+          f.speed = Math.min(14.5, f.speed + 0.45 * dt);
+          // Gentle southbound/eastbound SID turn over harbour
+          const targetYaw = f.depRoute.rwy === '07R' ? -0.34 : 0.24;
+          f.yaw = dampAngle(f.yaw, targetYaw, 0.22, dt);
+          f.roll = THREE.MathUtils.lerp(f.roll, (targetYaw - f.yaw) * 0.7, Math.min(1, 2 * dt));
+          f.pitch = THREE.MathUtils.lerp(f.pitch, 0.16, Math.min(1, 1.5 * dt));
+          f.pos.x += Math.cos(f.yaw) * f.speed * dt;
+          f.pos.z += -Math.sin(f.yaw) * f.speed * dt;
+          f.pos.y += Math.sin(f.pitch) * f.speed * 1.05 * dt;
+          f.statusText = `Climbing ${f.dest}`;
+          if (f.pos.x > 520 || f.pos.y > 115) {
+            // Recycle cleanly back to gate for next live turnaround
+            f.phase = 'gate';
+            f.pos.set(f.gate.x, 0, f.gate.z);
+            f.yaw = f.gate.heading;
+            f.pitch = 0;
+            f.roll = 0;
+            f.speed = 0;
+            f.timer = 14 + Math.random() * 14;
+            f.schedOff = Math.round(8 + Math.random() * 16);
+            f.estOff = f.schedOff + Math.round(Math.random() * 3);
+          }
+        }
+      } else {
+        // ARRIVAL LIFECYCLE
+        if (f.phase === 'approach') {
+          f.yaw = dampAngle(f.yaw, 0, 3.0, dt);
+          f.roll = THREE.MathUtils.lerp(f.roll, 0, Math.min(1, 2 * dt));
+          const touchdownX = f.runway === '07L' ? -158 : -148;
+          const distToTD = touchdownX - f.pos.x;
+          f.speed = THREE.MathUtils.lerp(f.speed, distToTD < 80 ? 6.6 : 8.2, Math.min(1, 1.5 * dt));
+          f.pos.x += f.speed * dt;
+          f.pos.z += (f.arrRwyZ - f.pos.z) * Math.min(1, 2.5 * dt);
+
+          const glideY = Math.max(0, distToTD * 0.056);
+          f.pos.y += (glideY - f.pos.y) * Math.min(1, 3.2 * dt);
+          // Flare just before touchdown
+          const targetPitch = distToTD < 26 ? 0.075 : -0.045;
+          f.pitch = THREE.MathUtils.lerp(f.pitch, targetPitch, Math.min(1, 3.2 * dt));
+          f.statusText = distToTD < 95 ? `Final ${f.runway}` : `Approach ${f.runway}`;
+
+          if (f.pos.x >= touchdownX && f.pos.y <= 0.35) {
+            f.pos.y = 0;
+            f.phase = 'landing';
+            f.smoked = false;
+            f.statusText = `Landing ${f.runway}`;
+          }
+        } else if (f.phase === 'landing') {
+          if (!f.smoked) {
+            spawnTouchdownSmoke(f.pos);
+            f.smoked = true;
+          }
+          f.pos.y = 0;
+          f.pitch = THREE.MathUtils.lerp(f.pitch, 0, Math.min(1, 4.5 * dt));
+          const vacateX = f.arrTaxi[0].x;
+          const distToVacate = vacateX - f.pos.x;
+          const desiredSpeed = distToVacate > 40 ? Math.max(2.6, f.speed - 1.55 * dt) : 2.5;
+          f.speed += (desiredSpeed - f.speed) * Math.min(1, 3.0 * dt);
+          f.pos.x += f.speed * dt;
+          f.statusText = `Rollout ${f.runway}`;
+
+          if (f.pos.x >= vacateX - 2) {
+            f.phase = 'taxi_in';
+            f.wpIdx = 1;
+            f.statusText = f.arrTaxi[0].tag;
+          }
+        } else if (f.phase === 'taxi_in') {
+          const wp = f.arrTaxi[f.wpIdx];
+          if (!wp) {
+            f.phase = 'gate';
+            f.timer = 18 + Math.random() * 16;
+            f.statusText = `At Gate ${f.gate.id}`;
+            return;
+          }
+          const dx = wp.x - f.pos.x;
+          const dz = wp.z - f.pos.z;
+          const dist = Math.hypot(dx, dz);
+          const targetYaw = Math.atan2(-dz, dx);
+          f.yaw = dampAngle(f.yaw, targetYaw, 3.0, dt);
+          const targetSpeed = taxiBlocked ? 0 : wp.speed;
+          f.speed += (targetSpeed - f.speed) * Math.min(1, 2.5 * dt);
+          f.pos.x += Math.cos(f.yaw) * f.speed * dt;
+          f.pos.z += -Math.sin(f.yaw) * f.speed * dt;
+          f.statusText = taxiBlocked ? 'Holding Taxi' : wp.tag;
+
+          if (dist < 2.2) {
+            f.wpIdx++;
+          }
+        } else if (f.phase === 'gate') {
+          f.speed = 0;
+          f.yaw = dampAngle(f.yaw, f.gate.heading, 2.0, dt);
+          f.timer -= dt;
+          f.statusText = `At Gate ${f.gate.id}`;
+          if (f.timer <= 0) {
+            // Recycle as fresh inbound arrival on approach to keep skies busy
+            f.phase = 'approach';
+            f.pos.set(-540 - Math.random() * 140, 24, f.arrRwyZ);
+            f.yaw = 0;
+            f.pitch = -0.04;
+            f.speed = 8.0;
+            f.schedOff = Math.round(4 + Math.random() * 10);
+            f.estOff = f.schedOff;
+          }
+        }
+      }
+
+      syncModelTransform(f);
+    }
+
+    /* ============================================================================
+     * 9. OPENSKY NETWORK LIVE ADS-B POLLER + SMOOTH EXTRAPOLATION & FALLBACK
+     * ========================================================================== */
+    let openSkyStatus = {
+      liveCount: 0,
+      state: 'connecting', // 'live' | 'cached' | 'fallback'
+      lastSuccessMs: 0,
+      nextPollDelay: OPENSKY_POLL_MS
+    };
+
+    function inferAirlineAndType(callsign) {
+      const cs = (callsign || '').trim().toUpperCase();
+      const prefix = cs.slice(0, 3);
+      const map = {
+        CPA: ['CPA', 'B77W'], HKE: ['HKE', 'A321'], CRK: ['CRK', 'A359'],
+        DLH: ['DLH', 'A388'], BAW: ['BAW', 'A388'], ANA: ['ANA', 'B77W'],
+        SIA: ['SIA', 'A359'], UPS: ['UPS', 'B748'], FDX: ['FDX', 'B748'],
+        AHK: ['AHK', 'B748'], CLX: ['CLX', 'B748'], GEC: ['DLH', 'B748'],
+        KAL: ['ANA', 'B77W'], CAL: ['SIA', 'A359'], EVA: ['CPA', 'B77W'],
+        CSN: ['ANA', 'A321'], CES: ['BAW', 'A321'], UAE: ['SIA', 'A388'],
+        QTR: ['CRK', 'A359'], UAL: ['ANA', 'B77W'], SQC: ['SIA', 'B748']
+      };
+      if (map[prefix]) return map[prefix];
+      return ['GEN', 'A359'];
+    }
+
+    function ingestOpenSkyStates(states, fromCache = false) {
+      if (!Array.isArray(states)) return 0;
+      const now = performance.now();
+      const seenIds = new Set();
+      let count = 0;
+
+      // Limit to 18 closest live OpenSky tracks so the HKG dome stays crisp and uncluttered
+      const valid = states
+        .filter((s) => typeof s[5] === 'number' && typeof s[6] === 'number')
+        .sort((a, b) => {
+          const da = Math.hypot(a[6] - REF_LAT, a[5] - REF_LON);
+          const db = Math.hypot(b[6] - REF_LAT, b[5] - REF_LON);
+          return da - db;
+        })
+        .slice(0, 18);
+
+      for (const s of valid) {
+        const icao24 = s[0];
+        const rawCs = (s[1] || '').trim() || `ICAO ${icao24.toUpperCase()}`;
+        const lon = s[5];
+        const lat = s[6];
+        const altM = (typeof s[13] === 'number' ? s[13] : s[7]) || 0;
+        const onGround = Boolean(s[8]);
+        const velMs = typeof s[9] === 'number' ? s[9] : (onGround ? 5 : 140);
+        const trackDeg = typeof s[10] === 'number' ? s[10] : 73;
+        const vertMs = typeof s[11] === 'number' ? s[11] : 0;
+
+        const id = `ADS_${icao24}`;
+        seenIds.add(id);
+        count++;
+
+        const worldTarget = latLonAltToWorld(lat, lon, onGround ? 0 : altM);
+        const targetYaw = trueTrackToWorldYaw(trackDeg);
+        const kind = (vertMs < -1.2 || (!onGround && worldTarget.x < 10 && Math.abs(wrapAngle(targetYaw)) < 0.8)) ? 'ARR' : 'DEP';
+
+        let statusText = 'Live ADS-B';
+        if (onGround) {
+          statusText = velMs > 2 ? 'Taxiing (Live)' : 'On Ground (Live)';
+        } else if (vertMs < -2.2 && altM < 2600) {
+          statusText = 'Approach HKG';
+        } else if (vertMs > 2.2 && altM < 3200) {
+          statusText = 'Climbing HKG';
+        } else {
+          statusText = `FL${String(Math.max(10, Math.round((altM * 3.28084) / 100))).padStart(3, '0')} Live`;
+        }
+
+        const existing = aircraftRegistry.get(id);
+        if (existing) {
+          existing.targetPos.copy(worldTarget);
+          existing.targetYaw = targetYaw;
+          existing.velMs = velMs;
+          existing.vertMs = vertMs;
+          existing.onGround = onGround;
+          existing.kind = kind;
+          existing.statusText = statusText;
+          existing.lastSyncMs = now;
+          existing.fromCache = fromCache;
+        } else {
+          const [alCode, acType] = inferAirlineAndType(rawCs);
+          const model = buildAircraftModel(acType, alCode);
+          scene.add(model.root);
+
+          const entity = {
+            id,
+            source: 'opensky',
+            fromCache,
+            callsign: rawCs,
+            airlineCode: alCode,
+            airlineName: `${AIRLINES[alCode].name} (ADS-B)`,
+            swatch: '#2ee59d',
+            typeCode: acType,
+            aircraftName: `${AIRCRAFT_SPECS[acType].name} · Live`,
+            reg: `HEX ${icao24.toUpperCase()}`,
+            kind,
+            orig: kind === 'DEP' ? 'HKG' : (s[2] || 'ENRT').slice(0, 3).toUpperCase(),
+            dest: kind === 'ARR' ? 'HKG' : 'ENRT',
+            runway: onGround ? 'APRON' : 'AIRSPACE',
+            schedOff: 0,
+            estOff: 0,
+            model,
+            phase: onGround ? 'taxi' : 'airborne',
+            pos: worldTarget.clone(),
+            targetPos: worldTarget.clone(),
+            yaw: targetYaw,
+            targetYaw,
+            pitch: 0,
+            roll: 0,
+            speed: velMs / METERS_PER_UNIT,
+            velMs,
+            vertMs,
+            onGround,
+            altFt: Math.round(altM * 3.28084),
+            statusText,
+            lastSyncMs: now,
+            beaconOffset: Math.random() * 5
+          };
+          syncModelTransform(entity);
+          aircraftRegistry.set(id, entity);
+        }
+      }
+
+      // Remove stale OpenSky tracks no longer in feed
+      for (const [id, f] of aircraftRegistry.entries()) {
+        if (f.source === 'opensky' && !seenIds.has(id)) {
+          scene.remove(f.model.root);
+          aircraftRegistry.delete(id);
+          if (selectedFlightId === id) selectedFlightId = 'SIM_CPA 884';
+        }
+      }
+
+      return count;
+    }
+
+    function updateOpenSkyFlight(f, dt) {
+      // Extrapolate smoothly along velocity vector + vertical rate, damped toward latest API fix
+      const moveUnitsPerSec = Math.min(24, (f.velMs || 0) / METERS_PER_UNIT);
+      f.targetPos.x += Math.cos(f.targetYaw) * moveUnitsPerSec * dt;
+      f.targetPos.z += -Math.sin(f.targetYaw) * moveUnitsPerSec * dt;
+      if (!f.onGround) {
+        f.targetPos.y = Math.max(0.5, f.targetPos.y + ((f.vertMs || 0) / METERS_PER_UNIT) * 0.4 * dt);
+      } else {
+        f.targetPos.y = 0;
+      }
+
+      const blend = Math.min(1, 2.2 * dt);
+      f.pos.lerp(f.targetPos, blend);
+      f.yaw = dampAngle(f.yaw, f.targetYaw, 2.6, dt);
+      const targetPitch = f.onGround ? 0 : THREE.MathUtils.clamp((f.vertMs || 0) * 0.015, -0.14, 0.18);
+      f.pitch = THREE.MathUtils.lerp(f.pitch, targetPitch, blend);
+      f.speed = moveUnitsPerSec;
+
+      syncModelTransform(f);
+    }
+
+    function updateFeedStatusUI() {
+      const pill = document.getElementById('live-pill');
+      const pillText = document.getElementById('live-pill-text');
+      const statusText = document.getElementById('feed-status-text');
+      const countText = document.getElementById('active-count-text');
+
+      countText.innerHTML = `<strong>${aircraftRegistry.size}</strong> Active`;
+      if (openSkyStatus.state === 'live' && openSkyStatus.liveCount > 0) {
+        pill.classList.add('opensky-ok');
+        pillText.textContent = `LIVE TRAFFIC · ${openSkyStatus.liveCount} ADS-B`;
+        statusText.textContent = `OpenSky VHHH Live (${openSkyStatus.liveCount} tracks)`;
+      } else if (openSkyStatus.state === 'cached' && openSkyStatus.liveCount > 0) {
+        pill.classList.remove('opensky-ok');
+        pillText.textContent = 'LIVE TRAFFIC · CACHED';
+        statusText.textContent = `OpenSky Cached (${openSkyStatus.liveCount}) + Real-Time Sim`;
+      } else {
+        pill.classList.remove('opensky-ok');
+        pillText.textContent = 'LIVE TRAFFIC';
+        statusText.textContent = 'HKIA Real-Time Ops · OpenSky Standby';
+      }
+    }
+
+    let openSkyPollTimer = null;
+    async function pollOpenSky() {
+      if (openSkyPollTimer) clearTimeout(openSkyPollTimer);
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8500);
+        const res = await fetch(OPENSKY_URL, { signal: controller.signal, cache: 'no-store' });
+        clearTimeout(timeoutId);
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const states = Array.isArray(data.states) ? data.states : [];
+
+        try {
+          localStorage.setItem(OPENSKY_CACHE_KEY, JSON.stringify({ ts: Date.now(), states }));
+        } catch (_) { /* ignore storage quota */ }
+
+        const n = ingestOpenSkyStates(states, false);
+        openSkyStatus.liveCount = n;
+        openSkyStatus.state = n > 0 ? 'live' : 'fallback';
+        openSkyStatus.lastSuccessMs = Date.now();
+        openSkyStatus.nextPollDelay = OPENSKY_POLL_MS;
+      } catch (_) {
+        // Automatic cache fallback when OpenSky is rate-limited (429) or offline
+        let restored = 0;
+        try {
+          const raw = localStorage.getItem(OPENSKY_CACHE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.states) && (Date.now() - parsed.ts) < 5 * 60 * 1000) {
+              restored = ingestOpenSkyStates(parsed.states, true);
+            }
+          }
+        } catch (_) { /* ignore */ }
+
+        openSkyStatus.liveCount = restored;
+        openSkyStatus.state = restored > 0 ? 'cached' : 'fallback';
+        openSkyStatus.nextPollDelay = Math.min(45000, openSkyStatus.nextPollDelay + 8000);
+      }
+
+      updateFeedStatusUI();
+      rebuildFlightChips();
+      openSkyPollTimer = setTimeout(pollOpenSky, openSkyStatus.nextPollDelay);
+    }
+
+    document.getElementById('refresh-opensky-btn').addEventListener('click', () => {
+      openSkyStatus.nextPollDelay = OPENSKY_POLL_MS;
+      document.getElementById('feed-status-text').textContent = 'OpenSky ADS-B: Polling...';
+      pollOpenSky();
+    });
+
+    /* ============================================================================
+     * 10. GAME CAMERA MODES (1-4, TAB/V, R) & iPAD HARDWARE KEYBOARD (WASD + E/Q)
+     * ========================================================================== */
+    let cameraMode = 1; // 1: Free-Roam, 2: Tower Overview, 3: Taxiway Ground, 4: Aircraft Chase
+    const CAMERA_PRESETS = {
+      1: { name: 'FREE-ROAM (WASD)',     pos: new THREE.Vector3(145, 74, 134), target: new THREE.Vector3(14, 4, 4),   minY: 1.6 },
+      2: { name: 'TOWER OVERVIEW',       pos: new THREE.Vector3(76, 22.8, 28), target: new THREE.Vector3(-35, 3, -10),minY: 16.0 },
+      3: { name: 'TAXIWAY GROUND VIEW',  pos: new THREE.Vector3(-82, 3.3, 62), target: new THREE.Vector3(-126, 2.2, 68), minY: 1.1 },
+      4: { name: 'AIRCRAFT CHASE CAM',   pos: new THREE.Vector3(0, 10, 20),    target: new THREE.Vector3(0, 2, 0),    minY: 1.2 }
+    };
+
+    let camTransition = null; // { startPos, endPos, startTgt, endTgt, t, duration }
+    const chaseOffset = { dist: 22, angle: 0.42, height: 7.2 }; // Adjusted smoothly by WASD + E/Q in Chase Cam
+    const moveVelocity = new THREE.Vector3();
+    const keysDown = new Set();
+
+    let toastTimer = null;
+    function showModeToast(text) {
+      const el = document.getElementById('mode-toast');
+      el.textContent = text;
+      el.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
+    }
+
+    function ensureChaseSelection() {
+      if (selectedFlightId && aircraftRegistry.has(selectedFlightId)) return aircraftRegistry.get(selectedFlightId);
+      // Prefer an active moving aircraft (takeoff / approach / taxi)
+      for (const f of aircraftRegistry.values()) {
+        if (f.phase === 'takeoff' || f.phase === 'approach' || f.phase === 'taxi') {
+          selectedFlightId = f.id;
+          return f;
+        }
+      }
+      const first = aircraftRegistry.values().next().value;
+      if (first) selectedFlightId = first.id;
+      return first || null;
+    }
+
+    function setCameraMode(mode, silent = false) {
+      cameraMode = mode;
+      document.querySelectorAll('.cam-btn[data-cam]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.cam) === mode);
+      });
+
+      if (mode === 4) {
+        const targetFlight = ensureChaseSelection();
+        camTransition = null;
+        if (!silent) {
+          showModeToast(`CAMERA 4 · CHASE CAM (${targetFlight ? targetFlight.callsign : 'HKG'})`);
+        }
+        rebuildFlightChips();
+        return;
+      }
+
+      const preset = CAMERA_PRESETS[mode];
+      camTransition = {
+        startPos: camera.position.clone(),
+        endPos: preset.pos.clone(),
+        startTgt: controls.target.clone(),
+        endTgt: preset.target.clone(),
+        t: 0,
+        duration: 0.65
+      };
+      if (!silent) showModeToast(`CAMERA ${mode} · ${preset.name}`);
+    }
+
+    function resetCameraMode() {
+      if (cameraMode === 4) {
+        chaseOffset.dist = 22;
+        chaseOffset.angle = 0.42;
+        chaseOffset.height = 7.2;
+        showModeToast('CHASE CAM OFFSET RESET');
+      } else {
+        setCameraMode(cameraMode, true);
+        showModeToast(`RESET · CAMERA ${cameraMode} (${CAMERA_PRESETS[cameraMode].name})`);
+      }
+    }
+
+    // Toolbar clicks
+    document.querySelectorAll('.cam-btn[data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => setCameraMode(Number(btn.dataset.cam)));
+    });
+    document.getElementById('reset-cam-btn').addEventListener('click', resetCameraMode);
+    document.getElementById('keys-help-btn').addEventListener('click', () => {
+      document.getElementById('keys-popover').classList.toggle('open');
+    });
+    document.getElementById('chase-selected-btn').addEventListener('click', () => setCameraMode(4));
+
+    // Toggle Bottom Broadcast HUD
+    function toggleBottomHUD() {
+      const lt = document.getElementById('lower-third');
+      const collapsed = lt.classList.toggle('collapsed');
+      document.getElementById('toggle-hud-icon').textContent = collapsed ? '▲' : '▼';
+      document.getElementById('toggle-hud-label').textContent = collapsed ? 'Show Broadcast HUD' : 'Hide Broadcast HUD';
+    }
+    document.getElementById('toggle-hud-btn').addEventListener('click', toggleBottomHUD);
+
+    // iPad Hardware Keyboard & Desktop Keyboard Handler (NEVER intercepts Meta/Ctrl or Inputs!)
+    function isEditableElement(el) {
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+    }
+
+    function normalizeKeyToken(e) {
+      if (e.code) return e.code;
+      const k = (e.key || '').toLowerCase();
+      if (k === 'w') return 'KeyW';
+      if (k === 'a') return 'KeyA';
+      if (k === 's') return 'KeyS';
+      if (k === 'd') return 'KeyD';
+      if (k === 'e') return 'KeyE';
+      if (k === 'q') return 'KeyQ';
+      if (k === ' ') return 'Space';
+      if (k === 'shift') return 'ShiftLeft';
+      return k;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      // Never block browser/OS shortcuts (Cmd/Ctrl/Alt) or typing inside inputs
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableElement(e.target)) return;
+
+      const code = normalizeKeyToken(e);
+      const navCodes = new Set([
+        'KeyW', 'KeyA', 'KeyS', 'KeyD',
+        'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+        'KeyE', 'KeyQ', 'Space', 'ShiftLeft', 'ShiftRight'
+      ]);
+
+      if (navCodes.has(code)) {
+        if (code === 'Space' || code.startsWith('Arrow')) e.preventDefault();
+        keysDown.add(code);
+        camTransition = null; // manual glide immediately cancels auto-transition
+        return;
+      }
+
+      if (code === 'Digit1' || e.key === '1') { setCameraMode(1); return; }
+      if (code === 'Digit2' || e.key === '2') { setCameraMode(2); return; }
+      if (code === 'Digit3' || e.key === '3') { setCameraMode(3); return; }
+      if (code === 'Digit4' || e.key === '4') { setCameraMode(4); return; }
+      if (code === 'Tab' || code === 'KeyV' || e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        setCameraMode((cameraMode % 4) + 1);
+        return;
+      }
+      if (code === 'KeyR' || e.key === 'r' || e.key === 'R') {
+        resetCameraMode();
+        return;
+      }
+      if (code === 'KeyH' || e.key === 'h' || e.key === 'H') {
+        toggleBottomHUD();
+      }
+    }, { passive: false });
+
+    window.addEventListener('keyup', (e) => {
+      const code = normalizeKeyToken(e);
+      keysDown.delete(code);
+      if (e.key === 'Shift') {
+        keysDown.delete('ShiftLeft');
+        keysDown.delete('ShiftRight');
+      }
+    });
+
+    // Prevent stuck keys on iPad app switch / focus loss
+    window.addEventListener('blur', () => keysDown.clear());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) keysDown.clear();
+    });
+
+    // Cancel camera preset lerp if user grabs OrbitControls directly
+    controls.addEventListener('start', () => {
+      camTransition = null;
+    });
+
+    const tmpForward = new THREE.Vector3();
+    const tmpRight = new THREE.Vector3();
+    const tmpDesiredVel = new THREE.Vector3();
+    const worldUp = new THREE.Vector3(0, 1, 0);
+
+    function updateCameraController(dt) {
+      const moveF = (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
+                    (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
+      const moveR = (keysDown.has('KeyD') || keysDown.has('ArrowRight') ? 1 : 0) -
+                    (keysDown.has('KeyA') || keysDown.has('ArrowLeft') ? 1 : 0);
+      const moveU = (keysDown.has('KeyE') || keysDown.has('Space') ? 1 : 0) -
+                    (keysDown.has('KeyQ') || keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') ? 1 : 0);
+
+      // Mode 4: Smooth Aircraft Chase Cam (WASD + E/Q adjust chase offset around tracked plane!)
+      if (cameraMode === 4) {
+        const tracked = ensureChaseSelection();
+        if (tracked) {
+          if (moveF !== 0) chaseOffset.dist = THREE.MathUtils.clamp(chaseOffset.dist - moveF * 18 * dt, 9, 95);
+          if (moveR !== 0) chaseOffset.angle += moveR * 1.35 * dt;
+          if (moveU !== 0) chaseOffset.height = THREE.MathUtils.clamp(chaseOffset.height + moveU * 14 * dt, 2.0, 48);
+
+          const backAngle = tracked.yaw + Math.PI + chaseOffset.angle;
+          const desiredCam = new THREE.Vector3(
+            tracked.pos.x + Math.cos(backAngle) * chaseOffset.dist,
+            Math.max(1.4, tracked.pos.y + chaseOffset.height),
+            tracked.pos.z - Math.sin(backAngle) * chaseOffset.dist
+          );
+          const desiredTgt = new THREE.Vector3(tracked.pos.x, tracked.pos.y + 1.4, tracked.pos.z);
+
+          const damp = 1 - Math.exp(-5.2 * dt);
+          camera.position.lerp(desiredCam, damp);
+          controls.target.lerp(desiredTgt, damp * 1.25);
+        }
+        controls.update();
+        return;
+      }
+
+      // Smooth preset camera transition when pressing 1-3 or R
+      if (camTransition) {
+        camTransition.t += dt / camTransition.duration;
+        const u = Math.min(1, camTransition.t);
+        const ease = 1 - Math.pow(1 - u, 3);
+        camera.position.lerpVectors(camTransition.startPos, camTransition.endPos, ease);
+        controls.target.lerpVectors(camTransition.startTgt, camTransition.endTgt, ease);
+        if (u >= 1) camTransition = null;
+        controls.update();
+        return;
+      }
+
+      // Modes 1-3: Smooth Horizontal WASD/Arrow Glide + E/Space / Q/Shift Vertical Flight
+      camera.getWorldDirection(tmpForward);
+      tmpForward.y = 0;
+      if (tmpForward.lengthSq() < 1e-6) tmpForward.set(0, 0, -1);
+      tmpForward.normalize();
+      tmpRight.crossVectors(tmpForward, worldUp).normalize();
+
+      // Altitude-adaptive glide speed for crisp ramp-level strolling AND wide airfield flyovers
+      const horizSpeed = THREE.MathUtils.clamp(16 + camera.position.y * 0.72, 14, 145);
+      const vertSpeed = THREE.MathUtils.clamp(10 + camera.position.y * 0.45, 9, 80);
+
+      tmpDesiredVel.set(0, 0, 0);
+      if (moveF !== 0) tmpDesiredVel.addScaledVector(tmpForward, moveF * horizSpeed);
+      if (moveR !== 0) tmpDesiredVel.addScaledVector(tmpRight, moveR * horizSpeed);
+      tmpDesiredVel.y = moveU * vertSpeed;
+
+      const accel = 1 - Math.exp(-8.5 * dt);
+      moveVelocity.lerp(tmpDesiredVel, accel);
+
+      if (moveVelocity.lengthSq() > 0.0004) {
+        const dx = moveVelocity.x * dt;
+        const dz = moveVelocity.z * dt;
+        const dy = moveVelocity.y * dt;
+
+        const minY = CAMERA_PRESETS[cameraMode].minY;
+        const nextCamY = THREE.MathUtils.clamp(camera.position.y + dy, minY, 340);
+        const appliedDy = nextCamY - camera.position.y;
+
+        camera.position.x = THREE.MathUtils.clamp(camera.position.x + dx, -560, 560);
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z + dz, -480, 480);
+        camera.position.y = nextCamY;
+
+        controls.target.x = THREE.MathUtils.clamp(controls.target.x + dx, -560, 560);
+        controls.target.z = THREE.MathUtils.clamp(controls.target.z + dz, -480, 480);
+        controls.target.y = THREE.MathUtils.clamp(controls.target.y + appliedDy, 0.2, 260);
+      }
+
+      controls.update();
+    }
+
+    /* ============================================================================
+     * 11. FLOATING 3D FLIGHT TAGS WITH AUTOMATIC DECLUTTERING + BROADCAST HUD
+     * ========================================================================== */
+    const tagsLayer = document.getElementById('tags-layer');
+    const leaderSvg = document.getElementById('leader-svg');
+    const tagElements = new Map(); // id -> HTMLElement
+    const projVec = new THREE.Vector3();
+
+    function getOrCreateTagEl(f) {
+      let el = tagElements.get(f.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'flight-tag';
+        el.innerHTML = `<span class="dot"></span><span class="cs"></span><span class="sep">|</span><span class="ac"></span><span class="sep sep2">|</span><span class="st"></span>`;
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          selectFlight(f.id);
+        });
+        tagsLayer.appendChild(el);
+        tagElements.set(f.id, el);
+      }
+      return el;
+    }
+
+    function updateFloatingTags() {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const bottomClear = document.getElementById('lower-third').classList.contains('collapsed') ? 54 : 185;
+
+      // Remove DOM nodes for deleted OpenSky flights
+      for (const [id, el] of tagElements.entries()) {
+        if (!aircraftRegistry.has(id)) {
+          el.remove();
+          tagElements.delete(id);
+        }
+      }
+
+      // Collect visible on-screen candidates with priority score
+      const candidates = [];
+      for (const f of aircraftRegistry.values()) {
+        projVec.set(f.pos.x, f.pos.y + f.model.tagHeight, f.pos.z);
+        const dist = camera.position.distanceTo(f.pos);
+        projVec.project(camera);
+
+        const el = getOrCreateTagEl(f);
+        const onScreen = projVec.z > -1 && projVec.z < 1;
+        const sx = (projVec.x * 0.5 + 0.5) * vw;
+        const sy = (-projVec.y * 0.5 + 0.5) * vh;
+
+        if (!onScreen || sx < -80 || sx > vw + 80 || sy < 56 || sy > vh - bottomClear) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+
+        let priority = 1000 - dist;
+        if (f.id === selectedFlightId) priority += 10000;
+        if (f.source === 'opensky') priority += 400;
+        if (f.phase === 'takeoff' || f.phase === 'approach' || f.phase === 'landing' || f.phase === 'holding') priority += 300;
+        candidates.push({ f, el, sx, sy, dist, priority });
+      }
+
+      candidates.sort((a, b) => b.priority - a.priority);
+
+      const placedBoxes = [];
+      const leaderLines = [];
+      const maxFullTags = vw < 768 ? 10 : 18;
+      let fullCount = 0;
+
+      const overlaps = (box) => {
+        for (const b of placedBoxes) {
+          if (box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1) return true;
+        }
+        return false;
+      };
+
+      for (const c of candidates) {
+        const { f, el, sx, sy } = c;
+        const isSel = f.id === selectedFlightId;
+        const compact = !isSel && (fullCount >= maxFullTags || c.dist > 310);
+
+        el.className = 'flight-tag'
+          + (isSel ? ' selected' : '')
+          + (compact ? ' compact' : '')
+          + (f.source === 'opensky' ? ' live' : f.kind === 'ARR' ? ' arrival' : '')
+          + (f.phase === 'holding' ? ' holding' : '');
+
+        el.children[0].style.background = f.swatch;
+        el.children[1].textContent = f.callsign;
+        el.children[3].textContent = f.typeCode;
+        el.children[5].textContent = f.statusText;
+        el.children[2].style.display = compact ? 'none' : '';
+        el.children[3].style.display = compact ? 'none' : '';
+        el.children[4].style.display = compact ? 'none' : '';
+        el.children[5].style.display = compact ? 'none' : '';
+
+        const estW = compact ? 74 : Math.min(255, 118 + f.statusText.length * 6.4);
+        const estH = compact ? 19 : 23;
+
+        // Try direct anchor above aircraft, then clean declutter offsets
+        const offsets = [
+          [0, -24],
+          [0, -48],
+          [estW * 0.56, -28],
+          [-estW * 0.56, -28],
+          [0, -72],
+          [estW * 0.62, -52],
+          [-estW * 0.62, -52]
+        ];
+
+        let chosen = null;
+        for (const [ox, oy] of offsets) {
+          const cx = sx + ox;
+          const cy = sy + oy;
+          const box = {
+            x1: cx - estW / 2 - 4,
+            y1: cy - estH / 2 - 3,
+            x2: cx + estW / 2 + 4,
+            y2: cy + estH / 2 + 3,
+            cx,
+            cy
+          };
+          if (box.x1 < 10 || box.x2 > vw - 10 || box.y1 < 58 || box.y2 > vh - bottomClear) continue;
+          if (!overlaps(box)) {
+            chosen = box;
+            break;
+          }
+        }
+
+        if (!chosen && !isSel) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+
+        const fx = chosen ? chosen.cx : sx;
+        const fy = chosen ? chosen.cy : Math.max(70, sy - 24);
+        if (chosen) placedBoxes.push(chosen);
+        if (!compact) fullCount++;
+
+        el.style.transform = `translate3d(${Math.round(fx - estW / 2)}px, ${Math.round(fy - estH / 2)}px, 0)`;
+        el.style.opacity = compact ? '0.82' : '1';
+        el.style.pointerEvents = 'auto';
+
+        // Crisp subtle leader line connecting floating tag to aircraft anchor
+        const stroke = isSel ? 'rgba(245,185,66,0.85)' : f.source === 'opensky' ? 'rgba(46,229,157,0.5)' : 'rgba(148,194,255,0.38)';
+        leaderLines.push(`<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${fx.toFixed(1)}" y2="${(fy + estH / 2).toFixed(1)}" stroke="${stroke}" stroke-width="${isSel ? 1.5 : 1}" />`);
+      }
+
+      leaderSvg.innerHTML = leaderLines.join('');
+    }
+
+    // Broadcast Lower-Third Flight Chips & Telemetry
+    const chipsContainer = document.getElementById('flight-chips');
+    const tabDepBtn = document.getElementById('tab-departures');
+    const tabArrBtn = document.getElementById('tab-arrivals');
+
+    function selectFlight(id) {
+      if (!aircraftRegistry.has(id)) return;
+      selectedFlightId = id;
+      const f = aircraftRegistry.get(id);
+      if (f.kind !== hudTabMode) {
+        hudTabMode = f.kind;
+        syncTabButtons();
+      }
+      rebuildFlightChips();
+      updateSelectedTelemetry();
+    }
+
+    function syncTabButtons() {
+      tabDepBtn.classList.toggle('active', hudTabMode === 'DEP');
+      tabDepBtn.setAttribute('aria-selected', String(hudTabMode === 'DEP'));
+      tabArrBtn.classList.toggle('active', hudTabMode === 'ARR');
+      tabArrBtn.setAttribute('aria-selected', String(hudTabMode === 'ARR'));
+    }
+
+    tabDepBtn.addEventListener('click', () => {
+      hudTabMode = 'DEP';
+      syncTabButtons();
+      rebuildFlightChips();
+    });
+
+    tabArrBtn.addEventListener('click', () => {
+      hudTabMode = 'ARR';
+      syncTabButtons();
+      rebuildFlightChips();
+    });
+
+    function rebuildFlightChips() {
+      const list = Array.from(aircraftRegistry.values())
+        .filter((f) => f.kind === hudTabMode)
+        .sort((a, b) => {
+          if (a.source !== b.source) return a.source === 'opensky' ? -1 : 1;
+          return a.callsign.localeCompare(b.callsign);
+        });
+
+      chipsContainer.innerHTML = '';
+      for (const f of list) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'flight-chip' + (f.id === selectedFlightId ? ' selected' : '');
+        const badgeCls = f.source === 'opensky' ? 'chip-badge adsb' : (f.kind === 'ARR' ? 'chip-badge arr' : 'chip-badge');
+        btn.innerHTML = `
+          <span class="chip-swatch" style="background:${f.swatch}"></span>
+          <span class="chip-cs">${f.callsign}</span>
+          <span class="chip-ac">${f.typeCode}</span>
+          <span class="${badgeCls}">${f.source === 'opensky' ? 'ADS-B' : f.runway}</span>
+        `;
+        btn.addEventListener('click', () => selectFlight(f.id));
+        chipsContainer.appendChild(btn);
+      }
+    }
+
+    function updateSelectedTelemetry() {
+      const f = aircraftRegistry.get(selectedFlightId) || aircraftRegistry.values().next().value;
+      if (!f) return;
+
+      document.getElementById('tele-flight').textContent = f.callsign;
+      document.getElementById('tele-airline').textContent = f.airlineName;
+      document.getElementById('tele-aircraft').textContent = `${f.aircraftName}`;
+      document.getElementById('tele-reg').textContent = `${f.typeCode} · ${f.reg}`;
+      document.getElementById('tele-route').textContent = `${f.orig} → ${f.dest}`;
+      document.getElementById('tele-runway').textContent = f.source === 'opensky'
+        ? `Live ADS-B · ${f.runway}`
+        : `RWY ${f.runway} · Gate ${f.gate.id}`;
+
+      const lblS = f.kind === 'DEP' ? 'STD' : 'STA';
+      const lblE = f.kind === 'DEP' ? 'ETD' : 'ETA';
+      if (f.source === 'opensky') {
+        document.getElementById('tele-sched').textContent = `LIVE ${formatHKTClock().slice(0, 5)} HKT`;
+        document.getElementById('tele-est').textContent = f.fromCache ? 'OpenSky Cached Track' : 'OpenSky Real-Time Feed';
+      } else {
+        document.getElementById('tele-sched').textContent = `${lblS} ${formatHKTOffset(f.schedOff)} HKT`;
+        document.getElementById('tele-est').textContent = `${lblE} ${formatHKTOffset(f.estOff)} HKT`;
+      }
+
+      const stEl = document.getElementById('tele-status');
+      stEl.textContent = f.statusText;
+      stEl.style.color = f.source === 'opensky' ? 'var(--accent-green)'
+        : f.phase === 'holding' ? 'var(--accent-red)'
+        : f.kind === 'ARR' ? 'var(--accent-cyan)' : 'var(--accent-amber)';
+
+      const knots = Math.round(f.speed * 19.4384);
+      document.getElementById('tele-metrics').textContent = `${knots} kt · ${f.altFt.toLocaleString()} ft`;
+    }
+
+    /* ============================================================================
+     * 12. REAL-TIME ANIMATION LOOP (dt-DRIVEN MOTION, BEACONS, CLOCK & RESIZE)
+     * ========================================================================== */
+    let lastFrameTime = performance.now();
+    let lastUiTick = 0;
+
+    function updateClocks() {
+      const tStr = formatHKTClock();
+      document.getElementById('hkt-clock-top').textContent = tStr;
+      document.getElementById('hkt-clock-bottom').textContent = `${tStr} HKT`;
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = now;
+      const elapsedSec = now * 0.001;
+
+      // Water shimmer
+      waterUniforms.uTime.value = elapsedSec;
+
+      // Sequenced approach lighting rabbit flasher (running toward runway threshold!)
+      const rabbitPhase = (elapsedSec * 15) % 14;
+      for (const r of rabbitStrobes) {
+        // step 11 is farthest from threshold, step 1 is closest -> pulse travels 11 -> 1
+        const seqIndex = r.total - r.step;
+        const delta = Math.abs(rabbitPhase - seqIndex);
+        r.sprite.material.opacity = delta < 0.85 ? (1 - delta / 0.85) * 0.95 : 0.0;
+      }
+
+      // ATC Tower red obstruction beacon pulse
+      const towerPulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(elapsedSec * 3.1), 3);
+      for (const b of towerBeacons) b.material.opacity = towerPulse;
+
+      // Update all aircraft (sim + OpenSky live) & exterior blinking lights
+      for (const f of aircraftRegistry.values()) {
+        if (f.source === 'sim') {
+          updateSimFlight(f, dt);
+        } else {
+          updateOpenSkyFlight(f, dt);
+        }
+
+        // Anti-collision red beacons (always active when engine running / moving / airborne)
+        const beaconCycle = (elapsedSec + f.beaconOffset) % 1.35;
+        const beaconOn = f.phase !== 'gate' && beaconCycle < 0.14;
+        f.model.lights.topBeacon.material.opacity = beaconOn ? 1.0 : 0.06;
+        f.model.lights.botBeacon.material.opacity = beaconOn ? 0.9 : 0.04;
+
+        // Wingtip white strobes (active on runway & airborne; Airbus double-blink vs Boeing single-blink)
+        const activeStrobePhase = f.phase === 'takeoff' || f.phase === 'climbout' || f.phase === 'approach' || f.phase === 'landing' || f.phase === 'airborne';
+        const sCycle = (elapsedSec + f.beaconOffset * 1.3) % 1.45;
+        const strobeOn = activeStrobePhase && (f.model.spec.airbusStrobe
+          ? (sCycle < 0.07 || (sCycle > 0.16 && sCycle < 0.23))
+          : (sCycle < 0.09));
+        f.model.lights.strobeL.material.opacity = strobeOn ? 1.0 : 0.0;
+        f.model.lights.strobeR.material.opacity = strobeOn ? 1.0 : 0.0;
+
+        // Nose taxi / landing light
+        const headlightOn = f.phase !== 'gate' && f.pos.y < 32;
+        f.model.lights.taxiLight.material.opacity = headlightOn ? 0.82 : 0.0;
+      }
+
+      // Update touchdown smoke puffs
+      for (let i = smokeParticles.length - 1; i >= 0; i--) {
+        const p = smokeParticles[i];
+        p.age += dt;
+        if (p.age >= p.maxAge) {
+          scene.remove(p.sprite);
+          p.sprite.material.dispose();
+          smokeParticles.splice(i, 1);
+          continue;
+        }
+        p.sprite.position.x += p.vx * dt;
+        p.sprite.position.y += p.vy * dt;
+        const s = 1.6 + p.age * 2.6;
+        p.sprite.scale.set(s, s, 1);
+        p.sprite.material.opacity = 0.42 * (1 - p.age / p.maxAge);
+      }
+
+      // Update game camera & WASD flight controller
+      updateCameraController(dt);
+
+      // Render 3D scene
+      renderer.render(scene, camera);
+
+      // Update floating 3D tags with automatic decluttering
+      updateFloatingTags();
+
+      // Update HUD clock & telemetry at ~4 Hz
+      if (now - lastUiTick > 240) {
+        lastUiTick = now;
+        updateClocks();
+        updateSelectedTelemetry();
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Click on 3D aircraft to select directly
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = null;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (!pointerDownPos) return;
+      if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 7) return;
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const roots = Array.from(aircraftRegistry.values()).map((f) => f.model.root);
+      const hits = raycaster.intersectObjects(roots, true);
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj.parent && obj.parent !== scene) obj = obj.parent;
+        for (const f of aircraftRegistry.values()) {
+          if (f.model.root === obj) {
+            selectFlight(f.id);
+            break;
+          }
+        }
+      }
+    });
+
+    // Bootstrap UI, OpenSky live poller, and main loop
+    updateClocks();
+    rebuildFlightChips();
+    updateSelectedTelemetry();
+    updateFeedStatusUI();
+    pollOpenSky();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
